@@ -60,6 +60,15 @@ describe('inlineStyles', () => {
     expect(out).toContain('stroke:black')
     expect(out).not.toContain('<style')
   })
+
+  it('swaps auto-start-reverse, which resvg ignores, for auto and a turned start copy', () => {
+    const out = inlineStyles(
+      '<svg xmlns="http://www.w3.org/2000/svg"><marker id="m" refX="8" refY="5" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z"/></marker><line marker-start="url(#m)" marker-end="url(#m)"/></svg>',
+    )
+    expect(out).not.toContain('auto-start-reverse')
+    expect(out).toContain('marker-start="url(#m-start)" marker-end="url(#m)"')
+    expect(out).toContain('<g transform="rotate(180 8 5)"><path')
+  })
 })
 
 describe('renderMermaidJsdom', () => {

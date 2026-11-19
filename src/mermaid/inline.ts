@@ -122,10 +122,38 @@ export function cascaded({ found, el, name }: { found: Found; el: Element; name:
   return null
 }
 
+/**
+ * resvg ignores `orient="auto-start-reverse"`, so a leftward or upward arrowhead points the
+ * wrong way. As a marker-end it equals `auto`; as a marker-start it is `auto` turned 180°
+ * about its ref point, so starts get a turned copy.
+ */
+function plainOrients(root: Element): void {
+  const doc = root.ownerDocument
+  for (const marker of Array.from(root.querySelectorAll('marker[orient="auto-start-reverse"]'))) {
+    marker.setAttribute('orient', 'auto')
+    const url = `url(#${marker.id})`
+    const starts = Array.from(root.querySelectorAll('[marker-start]')).filter(
+      (el) => el.getAttribute('marker-start') === url,
+    )
+    if (!starts.length) continue
+    const turned = doc.createElementNS(marker.namespaceURI, 'marker')
+    for (const { name, value } of Array.from(marker.attributes)) turned.setAttribute(name, value)
+    turned.id = `${marker.id}-start`
+    const g = doc.createElementNS(marker.namespaceURI, 'g')
+    const at = `${marker.getAttribute('refX') ?? 0} ${marker.getAttribute('refY') ?? 0}`
+    g.setAttribute('transform', `rotate(180 ${at})`)
+    g.innerHTML = marker.innerHTML
+    turned.append(g)
+    marker.after(turned)
+    for (const el of starts) el.setAttribute('marker-start', `url(#${turned.id})`)
+  }
+}
+
 /** Moves every stylesheet rule that applies onto the elements' own `style` attributes. */
 export function inlineStyles(svg: string): string {
   const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')
   const root = doc.documentElement
+  plainOrients(root)
   const found = cascade(root)
   for (const tag of Array.from(root.querySelectorAll('style'))) tag.remove()
   for (const [el, declarations] of found) {
