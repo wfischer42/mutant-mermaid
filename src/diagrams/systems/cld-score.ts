@@ -189,14 +189,23 @@ function perimeter(polygon: Point[]): number {
 }
 
 /** A loop's outline, from the links between its members in order; null when one is missing. */
-function outline({ loop, links }: { loop: string[]; links: ScoreLink[] }): Point[] | null {
+function outline({ loop, linkOf }: { loop: string[]; linkOf: LinkOf }): Point[] | null {
   const points: Point[] = []
   for (let i = 0; i < loop.length; i++) {
-    const link = links.find((l) => l.from === loop[i] && l.to === loop[(i + 1) % loop.length])
+    const link = linkOf(loop[i], loop[(i + 1) % loop.length])
     if (!link) return null
     points.push(...curveSamples({ curve: link.curve, t0: 0, t1: 1, spacing: 8 }).slice(0, -1))
   }
   return points
+}
+
+/** The first link from one variable to another. */
+type LinkOf = (from: string, to: string) => ScoreLink | undefined
+
+function linksBetween(links: ScoreLink[]): LinkOf {
+  const byEnds = new Map<string, ScoreLink>()
+  for (const l of links) if (!byEnds.has(`${l.from}\n${l.to}`)) byEnds.set(`${l.from}\n${l.to}`, l)
+  return (from, to) => byEnds.get(`${from}\n${to}`)
 }
 
 /** Rounds a positive quantity to 5% steps, so tiny differences don't decide anything. */
@@ -220,7 +229,7 @@ export function scoreDrawing({
   pending?: { from: string; to: string }[]
 }): Score {
   const byId = new Map(nodes.map((n) => [n.id, n]))
-  const samples = links.map((l) => curveSamples({ curve: l.curve, t0: 0, t1: 1, spacing: 6 }))
+  const linkOf = linksBetween(links)
   let through = 0
   for (const link of links)
     for (const node of nodes)
@@ -229,7 +238,8 @@ export function scoreDrawing({
   let doubled = 0
   let crossings = 0
   links.forEach((a, i) => {
-    for (const b of links.slice(i + 1)) {
+    for (let k = i + 1; k < links.length; k++) {
+      const b = links[k]
       if (doubledLength(a.curve, b.curve) > DOUBLED) {
         doubled++
         continue
@@ -245,19 +255,19 @@ export function scoreDrawing({
       }
     }
   })
-  const outlines = loops.map((loop) => ({ loop, shape: outline({ loop, links }) }))
+  const outlines = loops.map((loop) => ({ loop, shape: outline({ loop, linkOf }) }))
   // Two loops through one variable cross there when their ways in and out alternate round it.
   const rays = (loop: string[], id: string): [number, number] | null => {
     const i = loop.indexOf(id)
     if (i < 0) return null
-    const into = links.find((l) => l.from === loop[(i - 1 + loop.length) % loop.length] && l.to === id)
-    const out = links.find((l) => l.from === id && l.to === loop[(i + 1) % loop.length])
+    const into = linkOf(loop[(i - 1 + loop.length) % loop.length], id)
+    const out = linkOf(id, loop[(i + 1) % loop.length])
     if (!into || !out) return null
     return [curveHeading({ curve: into.curve, t: 1 }) + Math.PI, curveHeading({ curve: out.curve, t: 0 })]
   }
   const turn = (a: number) => ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
   const petalAt = (loop: string[], id: string) =>
-    loop.every((from, i) => links.find((l) => l.from === from && l.to === loop[(i + 1) % loop.length])?.petal === id)
+    loop.every((from, i) => linkOf(from, loop[(i + 1) % loop.length])?.petal === id)
   for (const node of nodes)
     loops.forEach((a, i) => {
       const ra = rays(a, node.id)
@@ -299,9 +309,25 @@ export function scoreDrawing({
     const zero = { unlabelled: 0, noMarker: 0, tight: 0, lengths: 0, inward: 0, stretch: 0, spread: 0, unround: 0 }
     return { tiers: [[through, doubled, crossings, enclosed], [0, 0, 0, 0], [0], [0], [0, 0]], measures: { through, doubled, crossings, enclosed, ...zero } }
   }
-  const all = samples.flat()
+  const all = links.flatMap((l) => curveSamples({ curve: l.curve, t0: 0, t1: 1, spacing: 6 }))
+  // Link samples bucketed by MARKER-sized cells, so a box or spot only checks the cells round it.
+  const cells = new Map<number, Point[]>()
+  const cellOf = (v: number) => Math.floor(v / MARKER)
+  // Both cell coordinates packed into one number: cells stay within ±2^20.
+  const key = (i: number, j: number) => i * 2097152 + j
+  for (const q of all) {
+    const k = key(cellOf(q.x), cellOf(q.y))
+    cells.get(k)?.push(q) ?? cells.set(k, [q])
+  }
+  const sampled = (box: { x: number; y: number; w: number; h: number }) => {
+    for (let i = cellOf(box.x); i <= cellOf(box.x + box.w); i++)
+      for (let j = cellOf(box.y); j <= cellOf(box.y + box.h); j++)
+        for (const p of cells.get(key(i, j)) ?? [])
+          if (p.x > box.x && p.x < box.x + box.w && p.y > box.y && p.y < box.y + box.h) return true
+    return false
+  }
   const blocked = (box: { x: number; y: number; w: number; h: number }, self: ScoreNode) =>
-    all.some((p) => p.x > box.x && p.x < box.x + box.w && p.y > box.y && p.y < box.y + box.h) ||
+    sampled(box) ||
     nodes.some(
       (n) => n !== self && n.x + n.r > box.x && n.x - n.r < box.x + box.w && n.y + n.r > box.y && n.y - n.r < box.y + box.h,
     )
@@ -315,17 +341,10 @@ export function scoreDrawing({
     })
     if (!free) unlabelled++
   }
-  // Link samples bucketed by MARKER-sized cells, so a spot only checks the cells round it.
-  const cells = new Map<string, Point[]>()
-  const cellOf = (v: number) => Math.floor(v / MARKER)
-  for (const q of all) {
-    const key = `${cellOf(q.x)},${cellOf(q.y)}`
-    cells.get(key)?.push(q) ?? cells.set(key, [q])
-  }
   const clearOf = (p: Point) => {
     for (let i = cellOf(p.x) - 1; i <= cellOf(p.x) + 1; i++)
       for (let j = cellOf(p.y) - 1; j <= cellOf(p.y) + 1; j++)
-        for (const q of cells.get(`${i},${j}`) ?? []) if (Math.hypot(q.x - p.x, q.y - p.y) < MARKER) return false
+        for (const q of cells.get(key(i, j)) ?? []) if (Math.hypot(q.x - p.x, q.y - p.y) < MARKER) return false
     return true
   }
   let noMarker = 0
