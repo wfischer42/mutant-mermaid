@@ -10,7 +10,7 @@ import type { Point } from '../../core/geometry.ts'
 import { span } from '../../core/profile.ts'
 import type { Rng } from '../../core/rng.ts'
 import { type Placement, placeLoop, placementOrder, placeStragglers } from './cld-place.ts'
-import { byPriority, kissOf, peripheralRuns } from './cld-routes.ts'
+import { arcThrough, byPriority, evenly, fitThrough, kissOf, peripheralRuns, type Run } from './cld-routes.ts'
 import { untangle } from './cld-untangle.ts'
 import type { Link, NamedLoop } from './model.ts'
 import { type Box, boxAt, centroid, wrapAngle } from './vec.ts'
@@ -58,6 +58,8 @@ export interface Arc {
   link: number
   center: Point
   sign: number
+  /** Keeps its heading when ends are spread at a variable: bending it would break its circle. */
+  locked?: boolean
 }
 
 const GAP = 46
@@ -452,6 +454,12 @@ function mirror({
   const { r } = found.strong.circle
   const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }
   const center = { x: 2 * mid.x - c1.x, y: 2 * mid.y - c1.y }
+  // Two loops sharing the same link with one circle would both mirror onto the same spot and
+  // draw over each other; the first keeps it, the rest are rounded or routed later.
+  const taken = rings.some(
+    (other) => other !== ring && other.circle && Math.hypot(other.circle.center.x - center.x, other.circle.center.y - center.y) < r * 0.25,
+  )
+  if (taken) return []
   const angle = (p: Point) => Math.atan2(p.y - center.y, p.x - center.x)
   const far = Math.atan2(center.y - c1.y, center.x - c1.x)
   const start = angle(to)
@@ -688,7 +696,7 @@ function roundRest({
     if (ring.circle || ring.members.length < 3) continue
     const members = membersOf({ ring, nodes })
     const taken = rings.flatMap((r) => (r.circle ? [r.circle] : []))
-    const circle = roundable({ members, fixed, taken })
+    const circle = anchored({ ring, rings, members, fixed, taken }) ?? roundable({ members, fixed, taken })
     if (!circle) continue
     for (const node of members.filter((n) => !fixed.has(n.id))) {
       const angle = Math.atan2(node.y - circle.center.y, node.x - circle.center.x)
@@ -701,6 +709,45 @@ function roundRest({
     for (const n of members) fixed.add(n.id)
   }
   return moved
+}
+
+/**
+ * The exact circle for a loop whose variables shared with other loops (or already on a circle)
+ * stay put: through those anchors, and nearest the loop's own variables, which can then move
+ * onto it freely since nothing else holds them. Needs two or three anchors and one or more of
+ * its own. Null when the circle would be too big or small, double up another, or take the
+ * loop's variables round out of order.
+ */
+function anchored({
+  ring,
+  rings,
+  members,
+  fixed,
+  taken,
+}: {
+  ring: Ring
+  rings: Ring[]
+  members: LayoutNode[]
+  fixed: Set<string>
+  taken: Circle[]
+}): Circle | null {
+  const shared = (n: LayoutNode) =>
+    fixed.has(n.id) || rings.some((other) => other !== ring && other.members.includes(n.id))
+  const anchors = members.filter(shared)
+  const own = members.filter((n) => !shared(n))
+  if (!own.length || anchors.length < 2 || anchors.length > 3) return null
+  const circle =
+    anchors.length === 2
+      ? fitThrough({ a: anchors[0], b: anchors[1], others: own })
+      : fitCircle(anchors.map((p) => ({ p, w: 1 })))
+  if (!circle || circle.r > MAX_ROUND || circle.r < MIN_R * 0.6) return null
+  if (taken.some((c) => sameCircle(c, circle))) return null
+  const onIt = members.map((n) => {
+    if (!own.includes(n)) return n
+    const angle = Math.atan2(n.y - circle.center.y, n.x - circle.center.x)
+    return { x: circle.center.x + Math.cos(angle) * circle.r, y: circle.center.y + Math.sin(angle) * circle.r }
+  })
+  return goesRound({ points: onIt, circle }) ? circle : null
 }
 
 /** The shortest and longest diameter of a touching two-variable loop's circle. */
@@ -834,7 +881,69 @@ export function onDot({ node, p, pad }: { node: LayoutNode; p: Point; pad: numbe
   return Math.hypot(p.x - node.x, p.y - node.y) <= node.r + pad
 }
 
-/** Moves the variables inside each peripheral run onto its circle, so the run reads as one arc. */
+/** How much a run's arc may bulge more or less than its path asks, tried in turn until one is clear. */
+const SWEEPS = [1, 1.3, 0.75, 1.6, 0.55]
+
+/** Two circles close enough in place and size that arcs on both would draw over each other. */
+function sameCircle(a: Circle, b: Circle): boolean {
+  return Math.hypot(a.center.x - b.center.x, a.center.y - b.center.y) + Math.abs(a.r - b.r) < Math.max(a.r, b.r) * 0.25
+}
+
+/**
+ * The first arc for a run, from the one its path asks for to ones bulging more or less, that
+ * isn't on a circle in `taken` and doesn't drop its variables onto others. Null when none is.
+ */
+function clearArc({
+  run,
+  nodes,
+  taken,
+}: {
+  run: Run
+  nodes: Map<string, LayoutNode>
+  taken: Circle[]
+}): { circle: Circle; places: Map<string, Point>; sign: number } | null {
+  const at = (id: string): Point => nodes.get(id) ?? { x: 0, y: 0 }
+  const [a, b] = [at(run.ids[0]), at(run.ids[run.ids.length - 1])]
+  for (const k of SWEEPS) {
+    const circle = arcThrough({ a, b, bulge: run.bulge ?? { x: 0, y: 0 }, sweep: (run.sweep ?? Math.PI) * k })
+    if (taken.some((c) => sameCircle(c, circle))) continue
+    const { places, sign } = evenly({ run: { ...run, circle }, at })
+    const crowded = [...places].some(([id, p]) =>
+      [...nodes.values()].some(
+        (other) =>
+          other.id !== id &&
+          !places.has(other.id) &&
+          Math.abs(other.x - p.x) < (other.w + (nodes.get(id)?.w ?? 0)) / 2 + 10 &&
+          Math.abs(other.y - p.y) < (other.h + (nodes.get(id)?.h ?? 0)) / 2 + 10,
+      ),
+    )
+    if (!crowded) return { circle, places, sign }
+  }
+  return null
+}
+
+/** A run's fallback arc: the circle through its ends nearest its variables, each kept at its angle. */
+function fittedArc({ run, at }: { run: Run; at: (id: string) => Point }) {
+  const inner = run.ids.slice(1, -1)
+  const circle = fitThrough({ a: at(run.ids[0]), b: at(run.ids[run.ids.length - 1]), others: inner.map(at) }) ?? run.circle
+  const { center, r } = circle
+  const places = new Map(
+    inner.map((id) => {
+      const p = at(id)
+      const angle = Math.atan2(p.y - center.y, p.x - center.x)
+      return [id, { x: center.x + Math.cos(angle) * r, y: center.y + Math.sin(angle) * r }]
+    }),
+  )
+  const angle = (p: Point) => Math.atan2(p.y - center.y, p.x - center.x)
+  const sign = wrapAngle(angle(at(run.ids[1])) - angle(at(run.ids[0]))) >= 0 ? 1 : -1
+  return { circle, places, sign }
+}
+
+/**
+ * Moves the variables inside each peripheral run onto its circle, so the run reads as one arc. A
+ * run with variables of its own spaces them evenly along its arc and holds its links to it,
+ * unless one of them already sits on another loop's circle.
+ */
 function lineUp({
   nodes,
   links,
@@ -844,7 +953,19 @@ function lineUp({
   links: Link[]
   rings: Ring[]
 }): void {
+  const onCircle = new Set(rings.flatMap((ring) => (ring.circle ? ring.members : [])))
+  const taken = rings.flatMap((ring) => (ring.circle ? [ring.circle] : []))
+  const at = (id: string): Point => nodes.get(id) ?? { x: 0, y: 0 }
   for (const run of peripheralRuns({ nodes, links, rings })) {
+    const inner = run.ids.slice(1, -1)
+    if (run.bulge && run.ring && !inner.some((id) => onCircle.has(id))) {
+      const placed = clearArc({ run, nodes, taken }) ?? fittedArc({ run, at })
+      for (const [id, p] of placed.places) Object.assign(nodes.get(id) ?? {}, p)
+      const arcs = run.links.map((link) => ({ link, center: placed.circle.center, sign: placed.sign, locked: true }))
+      run.ring.arcs = [...(run.ring.arcs ?? []), ...arcs]
+      taken.push(placed.circle)
+      continue
+    }
     const { center, r } = run.circle
     for (const id of run.ids.slice(1, -1)) {
       const node = nodes.get(id)

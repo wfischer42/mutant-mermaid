@@ -1,0 +1,18 @@
+cld "A growing company"
+  Customers -> Revenue : +
+  Revenue -> Marketing : +
+  Marketing -> Customers : +
+  Customers -> Referrals : +
+  Referrals -> Customers : +
+  Revenue -> Engineers : +
+  Engineers -> Features : +
+  Features -> Customers : +
+  Features -> Complexity : +
+  Complexity -> Bugs : +
+  Bugs -> Churn : +
+  Churn -> Customers : -
+  Bugs -> Engineers : -
+  Customers -> Support tickets : +
+  Support tickets -> Churn : +
+  Engineers -> Costs : +
+  Costs -> Revenue : -

@@ -37,6 +37,7 @@
     "mermaid:snapshots": "tsx scripts/mermaid-snapshots.ts",
     "metrics": "tsx scripts/metrics.ts",
     "bench": "tsx scripts/bench.ts",
+    "cld:sweep": "tsx scripts/cld-sweep.ts",
     "plugin:zip": "mkdir -p dist && git archive -o dist/mutant-mermaid-plugin.zip HEAD .claude-plugin/plugin.json skills src docs package.json",
     "bench:profile":"node --import tsx --cpu-prof --cpu-prof-dir=profiles scripts/bench.ts"
   },

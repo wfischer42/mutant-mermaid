@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { analyse } from '../src/diagrams/systems/cld.ts'
 import { chooseLoops, classify, findCycles } from '../src/diagrams/systems/cycles.ts'
 import type { Link } from '../src/diagrams/systems/model.ts'
 import { parseSystems } from '../src/diagrams/systems/parse.ts'
@@ -52,6 +53,27 @@ describe('parsing', () => {
       ['Saturation', 'Sales', '-', true],
       ['A', 'B', '-', false],
     ])
+  })
+
+  it('reads groups, puts the loops they name in them, and warns about names that are no loop', () => {
+    const { model } = parseSystems(
+      [
+        'cld',
+        '  A -> B : +',
+        '  B -> A : +',
+        '  A -> C : +',
+        '  C -> A : -',
+        '  loop R "Spiral": A, B',
+        '  group "Core": Spiral, B1, Ghost',
+      ].join('\n'),
+    )
+    expect(model?.groups).toEqual([{ name: 'Core', loops: ['Spiral', 'B1', 'Ghost'], line: 7 }])
+    const { loops, diagnostics } = analyse(model as NonNullable<typeof model>)
+    expect(loops.map((l) => [l.tag, l.group])).toEqual([
+      ['R1', 'Core'],
+      ['B1', 'Core'],
+    ])
+    expect(diagnostics.map((d) => d.message)).toContain('Group "Core" names "Ghost", which is no loop\'s name or tag.')
   })
 
   it('reads kinds and trends, and warns about names that are no variable', () => {
@@ -292,9 +314,10 @@ describe('rendering', () => {
   "Prices" -> "Market share" : +
   "Market share" -> "Investment" : +
   "Investment" -> "Demand" : +
-  "Prices" -> "Investment" : -`)
+  "Prices" -> "Investment" : -
+  "Pollution" -> "Investment" : -`)
     expect(tangled.diagnostics.map((d) => d.message).join()).toContain(
-      'Prices → Investment runs through "Market share"',
+      'Pollution → Investment runs through "Prices"',
     )
     const clean = await render(cld)
     expect(clean.diagnostics.filter((d) => d.message.includes('tangled'))).toEqual([])

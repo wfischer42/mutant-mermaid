@@ -1,0 +1,7 @@
+cld "Two loops sharing a path"
+  Population -> Demand : +
+  Demand -> Prices : +
+  Prices -> Housing : +
+  Housing -> Population : +
+  Prices -> Migration : -
+  Migration -> Population : +

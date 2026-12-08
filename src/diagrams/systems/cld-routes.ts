@@ -38,7 +38,7 @@ interface End {
   chord: number
   heading: number
   rank: number
-  /** Keeps its heading when spread: it's on a touching circle, which bending would break. */
+  /** Keeps its heading when spread: it's on a run's or touching circle, which bending would break. */
   locked?: boolean
 }
 
@@ -60,6 +60,14 @@ export interface Run {
   circle: Circle
   /** Set for a touching two-variable loop, whose turning sense is fixed and whose ends aren't spread. */
   sign?: number
+  /**
+   * Set for a run with variables of its own: the unit direction from its chord toward the arc,
+   * which the layout spaces those variables evenly along (see `evenly`).
+   */
+  bulge?: Point
+  /** The angle a designed run's arc sweeps from end to end. */
+  sweep?: number
+  ring?: Ring
 }
 
 /**
@@ -85,7 +93,7 @@ export function peripheralRuns({
   return rings.flatMap((ring) => {
     if (ring.circle) return []
     if (ring.members.length === 2) return kissRun({ ring, rings, links, at, turning })
-    return chainRuns({ ring, owners, links, at })
+    return chainRuns({ ring, owners, links, at }).map((run) => ({ ...run, ring }))
   })
 }
 
@@ -187,17 +195,87 @@ function runOf({
   members: string[]
 }): Run[] {
   const ids = [links[chain[0]].from, ...chain.map((i) => links[i].to)]
+  if (ids.length > 2) return designedRun({ ids, chain, at })
   const ends = [ids[0], ids[ids.length - 1]]
   const others = members.filter((id) => !ends.includes(id)).map(at)
   const circle = fitThrough({ a: at(ends[0]), b: at(ends[1]), others })
   return circle ? [{ ids, links: chain, circle }] : []
 }
 
+/** The most of a circle a run's arc may take, so its links stay short of a semicircle each. */
+const MAX_SWEEP = Math.PI * 1.6
+
+/**
+ * A run through variables of its own, drawn as one arc: the circle through its ends that bulges
+ * toward its middle variables and is about as long as the path through them is now. The layout
+ * then spaces them evenly along it (see `evenly`), so every link is an equal share of one arc.
+ */
+function designedRun({ ids, chain, at }: { ids: string[]; chain: number[]; at: (id: string) => Point }): Run[] {
+  const points = ids.map(at)
+  const a = points[0]
+  const b = points[points.length - 1]
+  const half = Math.hypot(b.x - a.x, b.y - a.y) / 2
+  if (half < 1) return []
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+  const normal = { x: -(b.y - a.y) / (2 * half), y: (b.x - a.x) / (2 * half) }
+  const middle = centroid(points.slice(1, -1))
+  const side = Math.sign((middle.x - mid.x) * normal.x + (middle.y - mid.y) * normal.y) || 1
+  const bulge = { x: normal.x * side, y: normal.y * side }
+  const path = points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - points[i].x, p.y - points[i].y), 0)
+  // Arc length over chord grows with the angle swept, θ / (2 sin(θ/2)); find the θ that matches.
+  const ratio = Math.max(1.02, path / (2 * half))
+  const stretch = (theta: number) => theta / (2 * Math.sin(theta / 2))
+  let lo = 0.01
+  let hi = MAX_SWEEP
+  if (ratio >= stretch(hi)) lo = hi
+  for (let i = 0; i < 40 && lo < hi; i++) {
+    const m = (lo + hi) / 2
+    if (stretch(m) < ratio) lo = m
+    else hi = m
+  }
+  const sweep = Math.min(lo, MAX_SWEEP)
+  return [{ ids, links: chain, circle: arcThrough({ a, b, bulge, sweep }), bulge, sweep }]
+}
+
+/** The circle through a and b whose arc between them bulges toward `bulge` and sweeps `sweep`. */
+export function arcThrough({ a, b, bulge, sweep }: { a: Point; b: Point; bulge: Point; sweep: number }): Circle {
+  const s = Math.max(0.05, Math.min(MAX_SWEEP, sweep))
+  const half = Math.hypot(b.x - a.x, b.y - a.y) / 2
+  const r = half / Math.sin(s / 2)
+  const back = r * Math.cos(s / 2)
+  return { center: { x: (a.x + b.x) / 2 - bulge.x * back, y: (a.y + b.y) / 2 - bulge.y * back }, r }
+}
+
+/**
+ * Where a designed run's middle variables go, evenly spaced in order along its arc, and which
+ * way the arc turns (+1 clockwise on screen).
+ */
+export function evenly({ run, at }: { run: Run; at: (id: string) => Point }): {
+  places: Map<string, Point>
+  sign: number
+} {
+  const { center, r } = run.circle
+  const bulge = run.bulge ?? { x: 0, y: 0 }
+  const a = at(run.ids[0])
+  const start = Math.atan2(a.y - center.y, a.x - center.x)
+  const toApex = wrapAngle(Math.atan2(bulge.y, bulge.x) - start)
+  const sign = toApex >= 0 ? 1 : -1
+  const sweep = Math.abs(toApex) * 2
+  const k = run.ids.length - 1
+  const places = new Map(
+    run.ids.slice(1, -1).map((id, i) => {
+      const angle = start + (sign * sweep * (i + 1)) / k
+      return [id, { x: center.x + Math.cos(angle) * r, y: center.y + Math.sin(angle) * r }]
+    }),
+  )
+  return { places, sign }
+}
+
 /**
  * The circle through a and b that passes nearest `others`: its center slides along their
  * perpendicular bisector to the spot where the others stray least from it.
  */
-function fitThrough({ a, b, others }: { a: Point; b: Point; others: Point[] }): Circle | null {
+export function fitThrough({ a, b, others }: { a: Point; b: Point; others: Point[] }): Circle | null {
   const half = Math.hypot(b.x - a.x, b.y - a.y) / 2
   if (half < 1 || !others.length) return null
   const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
@@ -438,17 +516,24 @@ export function routes({
       runs.set(index, {
         center: run.circle.center,
         sign: run.sign ?? runSign({ run, at }),
-        locked: run.sign !== undefined,
+        // Spreading would bend a multi-link run's ends off its one circle.
+        locked: run.sign !== undefined || run.links.length > 1,
       })
+  // A round loop's own links go exactly along its circle; spreading mustn't bend them off it.
+  const signs = new Map(rings.map((ring) => [ring, orientation({ ring, at, owners, middle })]))
+  for (const ring of rings)
+    if (ring.circle && ring.members.length > 2)
+      for (const link of ring.loop.cycle.links)
+        if (owners[link] === ring) runs.set(link, { center: ring.circle.center, sign: signs.get(ring) ?? 1, locked: true })
   for (const ring of rings)
     for (const arc of ring.arcs ?? [])
-      runs.set(arc.link, { center: arc.center, sign: arc.sign, locked: false })
+      runs.set(arc.link, { center: arc.center, sign: arc.sign, locked: arc.locked ?? false })
   const routing: Routing = {
     at,
     rings,
     links,
     owners,
-    signs: new Map(rings.map((ring) => [ring, orientation({ ring, at, owners, middle })])),
+    signs,
     middle,
     runs,
   }

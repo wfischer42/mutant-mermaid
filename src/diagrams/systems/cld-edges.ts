@@ -63,14 +63,23 @@ export function buildEdges({
   nodes,
   views,
   tint,
+  curves,
 }: {
   links: Link[]
   nodes: Map<string, LayoutNode>
   views: LoopView[]
   tint: boolean
+  /** Curves a layout already drew, by link index (layout v2); otherwise links are routed here. */
+  curves?: Map<number, Curve>
 }): Edge[] {
   const rings = byPriority({ rings: views.map((v) => v.ring), loops: views.map((v) => v.loop) })
-  return routes({ nodes, links, rings }).flatMap((route) => {
+  const drawn = curves
+    ? links.map((_, index) => {
+        const curve = curves.get(index)
+        return curve ? { index, curve, owner: rings.find((r) => r.loop.cycle.links.includes(index)) ?? null } : null
+      })
+    : routes({ nodes, links, rings })
+  return drawn.flatMap((route) => {
     if (!route) return []
     const link = links[route.index]
     const from = nodes.get(link.from)

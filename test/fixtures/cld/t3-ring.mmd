@@ -1,0 +1,12 @@
+cld "Four loops in a ring"
+  Farms -> Food : +
+  Food -> Farms : +
+  Food -> Health : +
+  Health -> Workers : +
+  Workers -> Food : +
+  Workers -> Wages : +
+  Wages -> Spending : +
+  Spending -> Workers : +
+  Spending -> Farms : +
+  Farms -> Land : +
+  Land -> Spending : -

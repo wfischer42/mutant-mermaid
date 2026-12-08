@@ -48,6 +48,8 @@ export interface SystemsModel {
   kinds: { name: string; members: string[] }[]
   /** Behaviour over time from `trend X: grow`, by variable name or loop tag. */
   trends: Record<string, Trend>
+  /** Loops meant to be read together, from `group "Name": loop, loop`, by loop name or tag. */
+  groups: { name: string; loops: string[]; line: number }[]
 }
 
 /** Each link's id for the host app, by link index: `A->B`, counted for repeats. */
@@ -71,4 +73,6 @@ export interface NamedLoop {
   kind: LoopKind
   tag: string
   name: string
+  /** The `group` the diagram puts it in, drawn together with the rest of that group. */
+  group?: string
 }

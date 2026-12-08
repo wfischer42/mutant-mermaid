@@ -43,6 +43,12 @@ export interface RenderOptions {
   seed?: number
   /** Leave the canvas transparent instead of painting the theme's background. */
   transparent?: boolean
+  /** Overlay layout guides where a diagram type draws them (causal loops: their circles). */
+  guides?: boolean
+  /** Swap long labels for short codes and a key, where a diagram type supports it (causal loops). */
+  codes?: boolean
+  /** A layout engine to use where a diagram type has more than one (causal loops: `v2`). */
+  layout?: string
 }
 
 export function formatDiagnostics(diagnostics: Diagnostic[]): string {
@@ -128,7 +134,12 @@ function contextFor({
       heading: tokens.font.heading.id,
     }),
     rng: rng(seed),
-    options: values,
+    options: {
+      ...(options.guides ? { guides: 'on' } : {}),
+      ...(options.codes ? { codes: 'on' } : {}),
+      ...(options.layout ? { layout: options.layout } : {}),
+      ...values,
+    },
   }
   return { ctx, seed }
 }

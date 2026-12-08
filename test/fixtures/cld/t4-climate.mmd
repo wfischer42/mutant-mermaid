@@ -1,0 +1,26 @@
+cld "Warming feedbacks"
+  Emissions -> CO2 : +
+  CO2 -> Temperature : +
+  Temperature -> Ice : -
+  Ice -> Reflectivity : +
+  Reflectivity -> Temperature : -
+  Temperature -> Permafrost thaw : +
+  Permafrost thaw -> Methane : +
+  Methane -> Temperature : +
+  Temperature -> Water vapor : +
+  Water vapor -> Temperature : +
+  Temperature -> Forests : -
+  Forests -> CO2 : -
+  Temperature -> Damage : +
+  Damage -> Policy : +
+  Policy -> Emissions : -
+  Temperature -> Cooling demand : +
+  Cooling demand -> Emissions : +
+  loop R "Water vapor": Temperature, Water vapor
+  loop R "Ice albedo": Temperature, Ice, Reflectivity
+  loop R "Methane": Temperature, Permafrost thaw, Methane
+  loop R "Forests": CO2, Temperature, Forests
+  loop R "Cooling demand": Emissions, CO2, Temperature, Cooling demand
+  loop B "Climate policy": Emissions, CO2, Temperature, Damage, Policy
+  group "Local amplifiers": "Water vapor", "Ice albedo", "Methane"
+  group "Carbon": "Forests", "Cooling demand", "Climate policy"

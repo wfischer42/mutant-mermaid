@@ -1,0 +1,15 @@
+cld "Two hubs joined by a loop"
+  Revenue -> Ads : +
+  Ads -> Customers : +
+  Customers -> Revenue : +
+  Revenue -> Staff : +
+  Staff -> Quality : +
+  Quality -> Customers : +
+  Customers -> Support load : +
+  Support load -> Quality : -
+  Quality -> Reputation : +
+  Reputation -> Customers : +
+  Staff -> Burnout : +
+  Burnout -> Staff : -
+  Staff -> Costs : +
+  Costs -> Revenue : -

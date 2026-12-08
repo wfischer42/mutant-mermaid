@@ -1,0 +1,13 @@
+cld "A hub with a chain off one loop"
+  Cash -> Hiring : +
+  Hiring -> Sales : +
+  Sales -> Cash : +
+  Cash -> Ads : +
+  Ads -> Leads : +
+  Leads -> Cash : +
+  Cash -> Debt : -
+  Debt -> Interest : +
+  Interest -> Cash : -
+  Leads -> Calls : +
+  Calls -> Fatigue : +
+  Fatigue -> Leads : -

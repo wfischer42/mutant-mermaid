@@ -40,12 +40,12 @@ import {
 } from '../src/index.ts'
 import { type Rendered, renderAny } from './engines.ts'
 import { wireHooks } from './hooks.ts'
+import { randomCld } from './random-cld.ts'
 
-const sources = import.meta.glob<string>('../examples/**/*.mmd', {
-  query: '?raw',
-  import: 'default',
-  eager: true,
-})
+const sources = {
+  ...import.meta.glob<string>('../examples/**/*.mmd', { query: '?raw', import: 'default', eager: true }),
+  ...import.meta.glob<string>('../test/fixtures/cld/*.mmd', { query: '?raw', import: 'default', eager: true }),
+}
 
 interface Example {
   id: string
@@ -79,6 +79,10 @@ const FAMILIES: Record<string, { title: string; lede: string }> = {
     title: 'Wireframes',
     lede: 'Low-fidelity screens in a phone, tablet or browser frame, from nested rows, columns and widgets.',
   },
+  layout: {
+    title: 'Layout cases',
+    lede: 'Causal loop layout test cases, simplest first: t0 one loop, t1 two loops, t2 three or more, e edge cases. Turn on ◎ circles and A codes to read the geometry and its score, and v2 for the new layout: hover a circle for its loop, center, radius and the angle of each variable on it.',
+  },
   mermaid: {
     title: 'Mermaid, themed',
     lede: 'Every Mermaid diagram type rendered by Mermaid itself with the same theme tokens.',
@@ -89,6 +93,8 @@ const ORDER = Object.keys(FAMILIES)
 
 const examples: Example[] = Object.entries(sources)
   .map(([path, source]) => {
+    const fixture = /test\/fixtures\/cld\/(.+)\.mmd$/.exec(path)
+    if (fixture) return { id: `layout/${fixture[1]}`, family: 'layout', name: fixture[1], source }
     const [, family, name] = /examples\/([^/]+)\/(.+)\.mmd$/.exec(path) ?? ['', 'misc', path]
     return { id: `${family}/${name}`, family, name, source }
   })
@@ -118,6 +124,14 @@ interface State {
   /** Body and heading fonts; '' keeps the theme's own. */
   font: FontId | ''
   headingFont: FontId | ''
+  /** Show layout guides, such as the circles causal loop links run on (always drawn, shown by CSS). */
+  guides: boolean
+  /** Short codes for long labels, with a key. */
+  codes: boolean
+  /** Lay causal loops out with layout v2. */
+  v2: boolean
+  /** The Random page: variables per diagram, cross-links, how many diagrams, first seed. */
+  random: { nodes: number; extra: number; count: number; seed: number }
   compare: Set<string>
   draft: string
 }
@@ -150,6 +164,15 @@ function readState(): State {
     look: asLook(params.get('look') ?? saved.look ?? ''),
     font: asFont(params.get('font') ?? saved.font ?? ''),
     headingFont: asFont(params.get('heading') ?? saved.headingFont ?? ''),
+    guides: params.get('guides') === 'true',
+    codes: params.get('codes') === 'true',
+    v2: params.get('v2') === 'true',
+    random: {
+      nodes: Number(params.get('nodes') ?? 8),
+      extra: Number(params.get('extra') ?? 1),
+      count: Number(params.get('count') ?? 12),
+      seed: Number(params.get('seed') ?? 1),
+    },
     compare: new Set(),
     draft: saved.draft ?? examples[0]?.source ?? '',
   }
@@ -165,6 +188,11 @@ function save(): void {
     dark: String(state.dark),
   })
   if (state.look) params.set('look', state.look)
+  if (state.guides) params.set('guides', 'true')
+  if (state.codes) params.set('codes', 'true')
+  if (state.v2) params.set('v2', 'true')
+  if (state.family === 'random')
+    for (const [key, value] of Object.entries(state.random)) params.set(key, String(value))
   if (state.font) params.set('font', state.font)
   if (state.headingFont) params.set('heading', state.headingFont)
   history.replaceState(null, '', `#${params}`)
@@ -267,7 +295,7 @@ function pinSticky(root: ParentNode): void {
 }
 
 function options() {
-  return { theme: theme(), dark: state.dark, look: state.look || undefined }
+  return { theme: theme(), dark: state.dark, look: state.look || undefined, guides: true, codes: state.codes, layout: state.v2 ? 'v2' : undefined }
 }
 
 function familyLink({
@@ -291,7 +319,8 @@ function renderSidebar(): void {
     `<h3>Examples</h3>${familyLink({ family: 'all', title: 'Everything', count: examples.length })}` +
     ORDER.filter((f) => counts.has(f))
       .map((f) => familyLink({ family: f, title: FAMILIES[f].title, count: counts.get(f) ?? 0 }))
-      .join('')
+      .join('') +
+    `<h3>Stress test</h3>${familyLink({ family: 'random', title: 'Random causal loops', count: state.random.count })}`
   for (const a of aside.querySelectorAll<HTMLAnchorElement>('a[data-family]'))
     a.onclick = (event) => {
       event.preventDefault()
@@ -347,10 +376,16 @@ async function drawCard({
 
 async function renderGallery(main: HTMLElement): Promise<void> {
   const run = ++generation
-  const shown = examples.filter((e) => state.family === 'all' || e.family === state.family)
+  const random = state.family === 'random'
+  const shown = random
+    ? randomExamples()
+    : examples.filter((e) => state.family === 'all' || e.family === state.family)
   const info = FAMILIES[state.family]
   const lede = info?.lede ?? `${examples.length} examples. Pick a theme and toggle dark mode above.`
-  main.innerHTML = `<h1>${info?.title ?? 'Everything'}</h1><p class="lede">${lede}</p><div class="grid"></div>`
+  main.innerHTML = random
+    ? `<h1>Random causal loops</h1>${randomControls()}<div class="grid"></div>`
+    : `<h1>${info?.title ?? 'Everything'}</h1><p class="lede">${lede}</p><div class="grid"></div>`
+  if (random) wireRandomControls(main)
   const grid = main.querySelector('.grid')
   if (!grid) return
   for (const example of shown) {
@@ -377,6 +412,50 @@ async function renderGallery(main: HTMLElement): Promise<void> {
     })
     await drawCard({ card, example, run })
   }
+}
+
+/** One generated diagram per seed, from the first seed on. */
+function randomExamples(): Example[] {
+  const { nodes, extra, count, seed } = state.random
+  return Array.from({ length: count }, (_, i) => ({
+    id: `random/${nodes}-${extra}-${seed + i}`,
+    family: 'random',
+    name: `${nodes} variables · ${extra} extra · seed ${seed + i}`,
+    source: randomCld({ nodes, extra, seed: seed + i }),
+  }))
+}
+
+const RANDOM_FIELDS = [
+  { key: 'nodes', label: 'Variables', min: 2, max: 30 },
+  { key: 'extra', label: 'Extra links', min: 0, max: 20 },
+  { key: 'count', label: 'Diagrams', min: 1, max: 60 },
+  { key: 'seed', label: 'First seed', min: 0, max: 1e9 },
+] as const
+
+function randomControls(): string {
+  const fields = RANDOM_FIELDS.map(
+    (f) =>
+      `<label>${f.label} <input type="number" data-key="${f.key}" min="${f.min}" max="${f.max}" value="${state.random[f.key]}"></label>`,
+  ).join('')
+  return `<p class="lede">Generated diagrams where every variable sits on a loop; extra links add more loops. The same settings always give the same diagrams.</p><form class="random">${fields}<button type="button" data-act="reroll">New seeds</button></form>`
+}
+
+function wireRandomControls(main: HTMLElement): void {
+  for (const input of main.querySelectorAll<HTMLInputElement>('form.random input'))
+    input.onchange = () => {
+      const key = input.dataset.key as keyof State['random']
+      const field = RANDOM_FIELDS.find((f) => f.key === key)
+      const value = Math.round(Number(input.value))
+      if (!field || !Number.isFinite(value)) return
+      state.random[key] = Math.min(field.max, Math.max(field.min, value))
+      update()
+    }
+  const reroll = main.querySelector<HTMLButtonElement>('[data-act="reroll"]')
+  if (reroll)
+    reroll.onclick = () => {
+      state.random.seed += state.random.count
+      update()
+    }
 }
 
 function renderPlayground(main: HTMLElement): void {
@@ -480,6 +559,36 @@ function setupControls(): void {
   dark.onclick = () => {
     state.dark = !state.dark
     update()
+  }
+  const guides = document.querySelector<HTMLButtonElement>('#guides')
+  const showGuides = () => {
+    guides?.classList.toggle('on', state.guides)
+    document.body.classList.toggle('show-guides-off', !state.guides)
+  }
+  showGuides()
+  if (guides)
+    guides.onclick = () => {
+      state.guides = !state.guides
+      showGuides()
+      save()
+    }
+  const codes = document.querySelector<HTMLButtonElement>('#codes')
+  if (codes) {
+    codes.classList.toggle('on', state.codes)
+    codes.onclick = () => {
+      state.codes = !state.codes
+      codes.classList.toggle('on', state.codes)
+      update()
+    }
+  }
+  const v2 = document.querySelector<HTMLButtonElement>('#v2')
+  if (v2) {
+    v2.classList.toggle('on', state.v2)
+    v2.onclick = () => {
+      state.v2 = !state.v2
+      v2.classList.toggle('on', state.v2)
+      update()
+    }
   }
   for (const button of document.querySelectorAll<HTMLButtonElement>('.views button'))
     button.onclick = () => {

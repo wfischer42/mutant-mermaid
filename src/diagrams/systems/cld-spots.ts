@@ -90,7 +90,11 @@ export function insideRow({ xs, x }: { xs: number[]; x: number }): boolean {
 }
 
 function badgeFor({ view, ctx }: { view: LoopView; ctx: Context }): Badge {
-  const name = view.loop.name
+  // With short codes on, the tag stands in for the name, so its space is kept too.
+  const codes = /^(on|true|yes)$/i.test(ctx.options.codes ?? '')
+  const name = codes
+    ? [view.loop.tag]
+    : view.loop.name
     ? balance({
         kit: ctx.text,
         text: view.loop.name,

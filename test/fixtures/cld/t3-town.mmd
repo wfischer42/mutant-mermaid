@@ -1,0 +1,15 @@
+cld "A town economy"
+  Jobs -> Population : +
+  Population -> Housing demand : +
+  Housing demand -> Prices : +
+  Prices -> Population : -
+  Population -> Tax base : +
+  Tax base -> Services : +
+  Services -> Attractiveness : +
+  Attractiveness -> Population : +
+  Population -> Traffic : +
+  Traffic -> Attractiveness : -
+  Jobs -> Wages : +
+  Wages -> Prices : +
+  Population -> Businesses : +
+  Businesses -> Jobs : +

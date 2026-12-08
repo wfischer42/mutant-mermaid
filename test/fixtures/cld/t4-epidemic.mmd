@@ -1,0 +1,17 @@
+cld "An epidemic with responses"
+  Susceptible -> Infections : +
+  Infections -> Infected : +
+  Infected -> Infections : +
+  Infections -> Susceptible : -
+  Infected -> Recovered : +
+  Recovered -> Immunity : +
+  Immunity -> Susceptible : -
+  Infected -> Fear : +
+  Fear -> Distancing : +
+  Distancing -> Infections : -
+  Infected -> Hospital load : +
+  Hospital load -> Deaths : +
+  Deaths -> Fear : +
+  Distancing -> Economy : -
+  Economy -> Fatigue : -
+  Fatigue -> Distancing : -

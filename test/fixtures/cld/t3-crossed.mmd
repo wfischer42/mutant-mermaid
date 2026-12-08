@@ -1,0 +1,10 @@
+cld "Two loops tied by crossing links"
+  Births -> Population : +
+  Population -> Births : +
+  Population -> Deaths : +
+  Deaths -> Population : -
+  Population -> Food : -
+  Food -> Health : +
+  Health -> Deaths : -
+  Births -> Food : -
+  Health -> Births : +

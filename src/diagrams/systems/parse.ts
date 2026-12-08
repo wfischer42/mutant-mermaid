@@ -11,6 +11,7 @@ import { readTrend, TREND_NAMES } from './trend.ts'
  *     Adopters -> "Word of mouth" : + ||
  *     loop R "Word of mouth"
  *     loop B2 "Saturation": Adopters, Potential
+ *     group "Growth": R, B2
  *
  *   stockflow "Population"
  *     stock Population
@@ -129,6 +130,7 @@ class Reader {
       labels: {},
       kinds: [],
       trends: {},
+      groups: [],
     }
   }
 
@@ -146,6 +148,7 @@ class Reader {
     const verb = word?.[1].toLowerCase() ?? ''
     const body = word?.[2].trim() ?? ''
     if (verb === 'loop') return this.loop({ body, no })
+    if (verb === 'group' && !ARROW.test(body)) return this.group({ body, no })
     const link = ARROW.test(body)
     if (verb === 'kind' && !link) return this.kind({ body, no })
     if (verb === 'trend' && !link) return this.trend({ body, no })
@@ -162,6 +165,17 @@ class Reader {
         line: no,
         message: 'Write a loop as `loop R "Name"` or `loop B1 "Name": A, B, C`.',
       })
+  }
+
+  group({ body, no }: { body: string; no: number }): void {
+    const parts = splitColon(body)
+    const name = parts && cleanName(parts[0])
+    const loops = (parts?.[1] ?? '').split(/\s*,\s*/).map(cleanName).filter(Boolean)
+    if (!(name && loops.length > 1)) {
+      this.error({ line: no, message: 'Write a group as `group "Amplifiers": R1, "Water vapor", B2`, naming two or more loops.' })
+      return
+    }
+    this.model.groups.push({ name, loops, line: no })
   }
 
   kind({ body, no }: { body: string; no: number }): void {

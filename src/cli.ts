@@ -20,7 +20,7 @@ import { inlineImg } from './inline.ts'
 import { parseLook } from './theme/index.ts'
 
 const USAGE = `usage: mutant-mermaid render <file|-> [-o out.svg|out.png|out.html] [--inline]
-         [--theme name] [--dark] [--look name] [--scale n]
+         [--theme name] [--dark] [--look name] [--scale n] [--guides] [--codes] [--plan]
        mutant-mermaid list
        mutant-mermaid guide [keyword]`
 
@@ -35,6 +35,9 @@ function args() {
         look: { type: 'string' },
         scale: { type: 'string' },
         inline: { type: 'boolean' },
+        guides: { type: 'boolean' },
+        codes: { type: 'boolean' },
+        plan: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
       },
     })
@@ -65,9 +68,10 @@ async function main(): Promise<number> {
   const source = readFileSync(file === '-' ? 0 : file, 'utf8')
   const look = parseLook(values.look) ?? undefined
   try {
-    const options = { theme: values.theme, dark: values.dark, look }
+    const options = { theme: values.theme, dark: values.dark, look, guides: values.guides || values.plan, codes: values.codes }
     const rendered = await renderAuto(source, options)
     await write({ rendered, options: { ...options, source } })
+    if (values.plan) console.log(planOf(rendered.svg))
     if (rendered.diagnostics.length) console.error(formatDiagnostics(rendered.diagnostics))
     return 0
   } catch (e) {
@@ -113,3 +117,13 @@ async function write({
 }
 
 process.exitCode = await main()
+
+/** The layout plan a v2 causal loop render carries with its guides, or a note when there's none. */
+function planOf(svg: string): string {
+  const raw = /data-mm-plan="([^"]*)"/.exec(svg)?.[1]
+  const score = /data-mm-score="([^"]*)"/.exec(svg)?.[1]
+  const unescape = (t: string) =>
+    t.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+  if (!raw) return 'No layout plan: --plan needs a causal loop diagram with layout: v2.'
+  return `${unescape(raw)}${score ? `\nscore ${unescape(score)}` : ''}`
+}

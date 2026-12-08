@@ -1,0 +1,7 @@
+cld "Two loops sharing a variable"
+  Demand -> Prices : +
+  Prices -> Supply : +
+  Supply -> Demand : -
+  Demand -> Hiring : +
+  Hiring -> Capacity : +
+  Capacity -> Demand : +
