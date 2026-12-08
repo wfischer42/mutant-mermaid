@@ -335,7 +335,7 @@ describe('rendering', () => {
   "Tax base" -> "Housing stock" : +
   "Housing stock" -> "Burnout" : +`)
     const variable =
-      /data-mm-id="([^"]+)" data-mm-kind="variable"[^>]*><circle cx="([-\d.]+)" cy="([-\d.]+)"[^>]*\/><text[^>]*text-anchor="(\w+)"><tspan x="([-\d.]+)" y="([-\d.]+)">/g
+      /data-mm-id="([^"]+)" data-mm-kind="variable"[^>]*><circle cx="([-\d.]+)" cy="([-\d.]+)"[^>]*\/><text[^>]*text-anchor="(\w+)"[^>]*><tspan x="([-\d.]+)" y="([-\d.]+)">/g
     const shift: Record<string, number> = { start: 0, middle: 0.5, end: 1 }
     const gaps = [...svg.matchAll(variable)].map((m) => {
       const [x, y, tx, ty] = [m[2], m[3], m[5], m[6]].map(Number)
@@ -476,6 +476,21 @@ describe('Bézier links', () => {
   })
 })
 
+describe('oversize loops', () => {
+  it('flags a loop drawn far longer than the way round its variables', async () => {
+    const { bezierThrough, curveBetween } = await import('../src/diagrams/systems/link-arc.ts')
+    const { scoreDrawing } = await import('../src/diagrams/systems/cld-score.ts')
+    const at = { A: { x: 0, y: 0 }, B: { x: 200, y: 0 }, C: { x: 100, y: 170 } }
+    const nodes = Object.entries(at).map(([id, p]) => ({ id, ...p, r: 10 }))
+    const line = (from: 'A' | 'B' | 'C', to: 'A' | 'B' | 'C') => ({ from, to, curve: curveBetween({ from: at[from], to: at[to], start: 0, end: 0 }) })
+    const oversize = (links: ReturnType<typeof line>[]) => scoreDrawing({ nodes, links, loops: [['A', 'B', 'C']] }).measures.oversize
+    expect(oversize([line('A', 'B'), line('B', 'C'), line('C', 'A')])).toBe(0)
+    // C back to A by way of a wide swing out.
+    const swing = { from: 'C' as const, to: 'A' as const, curve: bezierThrough({ from: at.C, to: at.A, ctrl: [{ x: -300, y: 600 }, { x: -500, y: -300 }] }) }
+    expect(oversize([line('A', 'B'), line('B', 'C'), swing])).toBe(1)
+  })
+})
+
 describe('close links', () => {
   it('scores links running side by side, not ones far apart', async () => {
     const { curveBetween } = await import('../src/diagrams/systems/link-arc.ts')
@@ -485,5 +500,55 @@ describe('close links', () => {
       scoreDrawing({ nodes: [], links: [line('A', 'B', 0), line('C', 'D', gap)], loops: [] }).measures.close
     expect(close(10)).toBe(1)
     expect(close(40)).toBe(0)
+  })
+})
+
+describe('label room', () => {
+  it('lets a haloed label lie across one link, not two', async () => {
+    const { curveBetween } = await import('../src/diagrams/systems/link-arc.ts')
+    const { scoreDrawing } = await import('../src/diagrams/systems/cld-score.ts')
+    const x = { id: 'X', x: 0, y: 0, r: 10, label: { w: 60, h: 20 } }
+    // Horizontal links every `step` px, from y = -120 to 120, across the variable.
+    const lines = (step: number) =>
+      Array.from({ length: 240 / step + 1 }, (_, i) => -120 + i * step).map((y, i) => ({
+        from: `a${i}`,
+        to: `b${i}`,
+        curve: curveBetween({ from: { x: -300, y }, to: { x: 300, y }, start: 0, end: 0 }),
+      }))
+    const unlabelled = (step: number) => scoreDrawing({ nodes: [x], links: lines(step), loops: [] }).measures.unlabelled
+    expect(unlabelled(40)).toBe(0)
+    expect(unlabelled(8)).toBe(1)
+  })
+})
+
+describe('merged ends', () => {
+  it('lets arrows arriving along one line merge, but not an arrow onto a tail', async () => {
+    const { curveBetween } = await import('../src/diagrams/systems/link-arc.ts')
+    const { scoreDrawing } = await import('../src/diagrams/systems/cld-score.ts')
+    const at = (id: string, x: number) => ({ id, x, y: 0, r: 10 }) as never
+    const line = (from: string, x0: number, to: string, x1: number) => ({ from, to, curve: curveBetween({ from: { x: x0, y: 0 }, to: { x: x1, y: 0 }, start: 0, end: 0 }) })
+    const tight = (links: ReturnType<typeof line>[]) =>
+      scoreDrawing({ nodes: [at('X', 0), at('A', -300), at('B', -150)], links, loops: [] }).measures.tight
+    expect(tight([line('A', -300, 'X', 0), line('B', -150, 'X', 0)])).toBe(0)
+    expect(tight([line('A', -300, 'X', 0), line('X', 0, 'B', -150)])).toBe(1)
+  })
+})
+
+describe('v2 slide and shrink', () => {
+  it.each(['t5-food-web', 't6-four-hubs'])('keeps every variable on the circles its links are drawn on (%s)', async (name) => {
+    const { readFileSync } = await import('node:fs')
+    const { parseSystems } = await import('../src/diagrams/systems/parse.ts')
+    const { analyse } = await import('../src/diagrams/systems/cld.ts')
+    const { layoutV2 } = await import('../src/diagrams/systems/cld-v2.ts')
+    const model = parseSystems(readFileSync(`test/fixtures/cld/${name}.mmd`, 'utf8')).model
+    if (!model) throw new Error('no model')
+    const { links, loops } = analyse(model)
+    const out = layoutV2({ variables: model.variables, links, loops, radius: () => 10 })
+    for (const [i, curve] of out.curves) {
+      const ends = [out.positions.get(links[i].from), out.positions.get(links[i].to)]
+      for (const p of ends) expect(p && Math.hypot(p.x - curve.p0.x, p.y - curve.p0.y) * Math.hypot(p.x - curve.p1.x, p.y - curve.p1.y)).toBeCloseTo(0, 3)
+      if (curve.center && !curve.ctrl)
+        for (const p of [curve.p0, curve.p1]) expect(Math.hypot(p.x - curve.center.x, p.y - curve.center.y)).toBeCloseTo(curve.r, 3)
+    }
   })
 })

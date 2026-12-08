@@ -1,0 +1,37 @@
+cld "Energy, climate and economy"
+  GDP -> Energy demand : +
+  Energy demand -> Fossil use : +
+  Fossil use -> Emissions : +
+  Emissions -> Temperature : +
+  Temperature -> Damages : +
+  Damages -> GDP : -
+  Temperature -> Ice cover : -
+  Ice cover -> Reflectivity : +
+  Reflectivity -> Temperature : -
+  Temperature -> Permafrost thaw : +
+  Permafrost thaw -> Emissions : +
+  Energy demand -> Energy price : +
+  Energy price -> Energy demand : -
+  Energy price -> Renewables investment : +
+  Renewables investment -> Renewable capacity : +
+  Renewable capacity -> Renewable cost : -
+  Renewable cost -> Renewables investment : -
+  Renewable capacity -> Fossil use : -
+  Damages -> Climate policy : +
+  Climate policy -> Carbon price : +
+  Carbon price -> Fossil use : -
+  Carbon price -> Energy price : +
+  Energy price -> GDP : -
+  GDP -> Investment : +
+  Investment -> GDP : +
+  Investment -> Renewables investment : +
+  Climate policy -> Political backlash : +
+  Political backlash -> Climate policy : -
+  loop B "Damages": GDP, Energy demand, Fossil use, Emissions, Temperature, Damages
+  loop R "Ice": Temperature, Ice cover, Reflectivity
+  loop R "Permafrost": Emissions, Temperature, Permafrost thaw
+  loop R "Learning": Renewables investment, Renewable capacity, Renewable cost
+  loop B "Policy": Fossil use, Emissions, Temperature, Damages, Climate policy, Carbon price
+  loop B "Backlash": Climate policy, Political backlash
+  loop R "Growth": GDP, Investment
+  group "Climate": "Ice", "Permafrost"

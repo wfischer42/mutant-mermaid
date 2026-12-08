@@ -18,7 +18,7 @@ const LINK = 180
 const MIN_R = 95
 /** Smallest teardrop body, so its loop marker fits. */
 const MIN_BODY = 70
-const BEAM = 8
+const BEAM = 12
 const TAU = Math.PI * 2
 const DIRECTIONS = 16
 /** How deep an ear's arc may bow: sagitta over chord. */
@@ -111,12 +111,15 @@ export function earSequence({
   links,
   loops,
   byCount,
+  first = 0,
 }: {
   variables: string[]
   links: Link[]
   loops: NamedLoop[]
   /** Next loop: most variables already placed (so the bigger loop goes first), not the biggest share. */
   byCount: boolean
+  /** Which loop to start from, biggest first. */
+  first?: number
 }): Step[] {
   const placed = new Set<string>()
   const drawn = new Set<number>()
@@ -160,7 +163,7 @@ export function earSequence({
   const sorted = [...loops].sort(loopOrder)
   for (;;) {
     if (!placed.size && sorted.length) {
-      seed(sorted[0])
+      seed(sorted[first] ?? sorted[0])
       continue
     }
     const touching = sorted.filter((l) => !done.has(l) && l.cycle.nodes.some((id) => placed.has(id)))
@@ -232,6 +235,9 @@ function shortestPath({
   }
   return null
 }
+
+/** Each variable's dot radius, and its label's size when known (for the score's label room). */
+export type Radius = ((id: string) => number) & { label?: (id: string) => { w: number; h: number } | undefined }
 
 interface State {
   pos: Map<string, Point>
@@ -1070,16 +1076,18 @@ function scoreState({
   radius,
   firstOnly = false,
   rounding = false,
+  sprawl = true,
 }: {
   state: State
   links: Link[]
   loops: NamedLoop[]
-  radius: (id: string) => number
+  radius: Radius
   firstOnly?: boolean
   /** Count chords cutting through loops: the final pass only (see goRound). */
   rounding?: boolean
+  sprawl?: boolean
 }): Score {
-  const nodes = [...state.pos].map(([id, p]) => ({ id, x: p.x, y: p.y, r: radius(id) }))
+  const nodes = [...state.pos].map(([id, p]) => ({ id, x: p.x, y: p.y, r: radius(id), label: radius.label?.(id) }))
   const drawnLinks = [...state.curves].map(([i, curve]) => ({
     from: links[i].from,
     to: links[i].to,
@@ -1096,7 +1104,7 @@ function scoreState({
     .sort((a, b) => finished(a) - finished(b))
     .map((l) => l.cycle.nodes)
   const pending = links.filter((l, i) => !state.curves.has(i) && state.pos.has(l.from) && state.pos.has(l.to))
-  return scoreDrawing({ nodes, links: drawnLinks, loops: closed, firstOnly, pending })
+  return scoreDrawing({ nodes, links: drawnLinks, loops: closed, firstOnly, pending, sprawl })
 }
 
 /** Lays out a causal loop diagram the v2 way; deterministic for a given model. */
@@ -1109,22 +1117,48 @@ export function layoutV2({
   variables: string[]
   links: Link[]
   loops: NamedLoop[]
-  radius: (id: string) => number
+  radius: Radius
 }): V2Layout {
   // Both orders of adding loops (most variables placed, biggest share placed), when they
   // differ; the better drawing wins.
   const [byCount, byShare] = [true, false].map((byCount) => earSequence({ variables, links, loops, byCount }))
   const KEYS = ['kind', 'from', 'to', 'links', 'link', 'id', 'placed', 'fresh', 'offset']
-  let best = search({ steps: byCount, links, loops, radius })
-  if (JSON.stringify(byCount, KEYS) !== JSON.stringify(byShare, KEYS)) {
-    const other = search({ steps: byShare, links, loops, radius })
-    if (compareScores(other.score as Score, best.score as Score) < 0) best = other
+  const orders = JSON.stringify(byCount, KEYS) === JSON.stringify(byShare, KEYS) ? [byCount] : [byCount, byShare]
+  const better = (a: State, b: State | null) => (b && compareScores(b.score as Score, a.score as Score) < 0 ? b : a)
+  // Searches give drawings before their final pass (goRound), which is costly: only the two
+  // that score best as found get it.
+  const finish = (found: (State | null)[]) => {
+    const ranked = found
+      .flatMap((s) => (s ? [{ s, score: scoreState({ state: s, links, loops, radius, rounding: true }) }] : []))
+      .sort((a, b) => compareScores(a.score, b.score))
+    return ranked.slice(0, 2).map(({ s }) => goRound({ state: s, links, loops, radius }))
   }
+  // Each order, holding loops close to the variables; the better drawing wins.
+  let best = finish(orders.map((steps) => search({ steps, links, loops, radius, sprawl: true }))).reduce(better)
+  // Early on, reaching far out can leave room later loops need: when the drawing still
+  // misleads somewhere (tier 1), try again free to sprawl.
+  if ((best.score as Score).tiers[0].some((v) => v > 0))
+    best = finish([search({ steps: byCount, links, loops, radius, sprawl: false })]).reduce(better, best)
+  // Still misleading or sprawling: start from the next biggest loops instead. Starting from the
+  // biggest can leave a shortcut between its variables to swing right round it.
+  const flawed = (x: State) => {
+    const { tiers, measures } = x.score as Score
+    return tiers[0].some((v) => v > 0) || measures.oversize + measures.far > 0
+  }
+  if (flawed(best)) {
+    const found = [1, 2, 3]
+      .filter((first) => first < loops.length)
+      // By share only: by count from another start won about as often, at twice the time.
+      .map((first) => search({ steps: earSequence({ variables, links, loops, byCount: false, first }), links, loops, radius, sprawl: true }))
+    best = finish(found).reduce(better, best)
+  }
+  best = slide({ state: best, links, loops, radius })
+  best = shrink({ state: best, links, loops, radius })
   if (SMOOTH_PATHS) {
-    // Kept unless it makes the drawing worse where it misleads (tier 1).
+    // Kept unless it makes the drawing worse where it misleads or crowds (tiers 1 and 2).
     const smooth = { ...best, curves: smoothPaths({ curves: best.curves, links }) }
     smooth.score = scoreState({ state: smooth, links, loops, radius })
-    const first = (x: Score) => ({ ...x, tiers: [x.tiers[0]] })
+    const first = (x: Score) => ({ ...x, tiers: x.tiers.slice(0, 2) })
     if (compareScores(first(smooth.score), first(best.score as Score)) <= 0) best = smooth
   }
   return {
@@ -1237,21 +1271,25 @@ function search({
   links,
   loops,
   radius,
+  sprawl,
 }: {
   steps: Step[]
   links: Link[]
   loops: NamedLoop[]
-  radius: (id: string) => number
-}): State {
+  radius: Radius
+  sprawl: boolean
+}): State | null {
   let beam: State[] = [{ pos: new Map(), curves: new Map(), shapes: [], linkShape: new Map(), spots: new Map(), score: null }]
   for (const step of steps) {
     const next = beam.flatMap((state) => options({ state, step, links, loops }))
+    // No way on from here: no drawing from this start.
+    if (!next.length) return null
     // Tier 1 decides first, so a drawing whose tier 1 is worse than the BEAM-th best can't make
     // the beam: it keeps its tier-1-only score and skips the costlier tiers.
-    const quick = next.map((s) => scoreState({ state: s, links, loops, radius, firstOnly: true }))
+    const quick = next.map((s) => scoreState({ state: s, links, loops, radius, firstOnly: true, sprawl }))
     const cut = [...quick].sort(compareScores)[Math.min(BEAM, quick.length) - 1]
     next.forEach((s, i) => {
-      s.score = compareScores(quick[i], cut) > 0 ? quick[i] : scoreState({ state: s, links, loops, radius })
+      s.score = compareScores(quick[i], cut) > 0 ? quick[i] : scoreState({ state: s, links, loops, radius, sprawl })
     })
     beam = next
       .map((s, i) => ({ s, i }))
@@ -1259,17 +1297,26 @@ function search({
       .slice(0, BEAM)
       .map(({ s }) => s)
   }
-  return goRound({ state: beam[0], links, loops, radius })
+  return beam[0]
 }
 
 /**
  * Compares drawings for the final pass: with no difference in tier 1 (crossings and the like),
- * going round beats cutting through, unless going round crowds link ends at a variable; then
+ * going round beats cutting through, unless going round crowds link ends at a variable or
+ * swings so far out that a loop sprawls; then
  * labels, markers and the rest are weighed.
  */
 function aroundFirst(a: Score, b: Score): number {
   const first = compareScores({ ...a, tiers: [a.tiers[0]] }, { ...b, tiers: [b.tiers[0]] })
-  return first || a.measures.tight - b.measures.tight || a.measures.inward - b.measures.inward || compareScores(a, b)
+  // Going round only while it stays near: not round so far that a loop sprawls.
+  const sprawl = (x: Score) => x.measures.oversize + x.measures.far
+  return (
+    first ||
+    a.measures.tight - b.measures.tight ||
+    sprawl(a) - sprawl(b) ||
+    a.measures.inward - b.measures.inward ||
+    compareScores(a, b)
+  )
 }
 
 /**
@@ -1287,32 +1334,283 @@ function goRound({
   state: State
   links: Link[]
   loops: NamedLoop[]
-  radius: (id: string) => number
+  radius: Radius
 }): State {
   let best = state
   best.score = scoreState({ state, links, loops, radius, rounding: true })
-  state.shapes.forEach((shape, index) => {
-    if (shape.kind !== 'arc' || !shape.chord) return
-    const link = [...best.linkShape].find(([, s]) => s === index)?.[0]
-    if (link === undefined) return
-    const { from, to } = links[link]
-    const a = best.pos.get(from) as Point
-    const b = best.pos.get(to) as Point
-    // Past a semicircle too, so a chord can swing right round a loop.
-    for (const side of [1, -1])
-      for (const bulge of [...BULGES, 1.25, 1.5]) {
-        const arc = bulgeArc({ a, b, side, bulge })
-        const s = clone(best)
-        s.shapes[index] = { ...shape, center: arc.center, r: arc.r }
-        s.curves.set(link, arcCurve({ center: arc.center, r: arc.r, p0: a, p1: b, dir: arc.dir }))
-        for (const id of [from, to])
-          s.spots.set(id, (s.spots.get(id) ?? []).map((spot) =>
-            spot.shape === index ? { shape: index, angle: deg(angleAbout(s.pos.get(id) as Point, arc.center)) } : spot,
-          ))
-        s.score = scoreState({ state: s, links, loops, radius, rounding: true })
-        if (aroundFirst(s.score, best.score as Score) < 0) best = s
+  // Again while a pass changes anything: a bow chosen early may only have been best because of
+  // a later link's bow, since changed.
+  for (let pass = 0; pass < 3; pass++) {
+    const before = best
+    state.shapes.forEach((shape, index) => {
+      if (shape.kind !== 'arc' || !shape.chord) return
+      const link = [...best.linkShape].find(([, s]) => s === index)?.[0]
+      if (link === undefined) return
+      const { from, to } = links[link]
+      const a = best.pos.get(from) as Point
+      const b = best.pos.get(to) as Point
+      // Past a semicircle too, so a chord can swing right round a loop.
+      for (const side of [1, -1])
+        for (const bulge of [...BULGES, 1.25, 1.5]) {
+          const arc = bulgeArc({ a, b, side, bulge })
+          const s = clone(best)
+          s.shapes[index] = { ...shape, center: arc.center, r: arc.r }
+          s.curves.set(link, arcCurve({ center: arc.center, r: arc.r, p0: a, p1: b, dir: arc.dir }))
+          for (const id of [from, to])
+            s.spots.set(id, (s.spots.get(id) ?? []).map((spot) =>
+              spot.shape === index ? { shape: index, angle: deg(angleAbout(s.pos.get(id) as Point, arc.center)) } : spot,
+            ))
+          s.score = scoreState({ state: s, links, loops, radius, rounding: true })
+          if (aroundFirst(s.score, best.score as Score) < 0) best = s
+        }
+    })
+    if (best === before) break
+  }
+  return best
+}
+
+/** Where along the arc between its neighbours a sliding variable may go, as a share of it. */
+/** Redraws chord `i` between its variables' new places, keeping its side and how far it bows for its length. */
+function keepBow({ before, s, i, links }: { before: State; s: State; i: number; links: Link[] }): void {
+  const old = before.curves.get(i) as Curve
+  const [a, b] = [old.p0, old.p1]
+  const c = Math.hypot(b.x - a.x, b.y - a.y) || 1
+  const mid = curvePoint({ curve: old, t: 0.5 })
+  const off = { x: mid.x - (a.x + b.x) / 2, y: mid.y - (a.y + b.y) / 2 }
+  const side = Math.sign(-(b.y - a.y) * off.x + (b.x - a.x) * off.y) || 1
+  setBow({ s, i, links, side, bulge: Math.hypot(off.x, off.y) / c })
+}
+
+/** Redraws chord `i` between its variables bowing to `side` by `bulge` times its length. */
+function setBow({ s, i, links, side, bulge }: { s: State; i: number; links: Link[]; side: number; bulge: number }): void {
+  const [a2, b2] = [s.pos.get(links[i].from) as Point, s.pos.get(links[i].to) as Point]
+  const arc = bulgeArc({ a: a2, b: b2, side, bulge })
+  const k = s.linkShape.get(i) as number
+  s.shapes[k] = { ...(s.shapes[k] as Extract<Shape, { kind: 'arc' }>), center: arc.center, r: arc.r }
+  s.curves.set(i, arcCurve({ center: arc.center, r: arc.r, p0: a2, p1: b2, dir: arc.dir }))
+  for (const end of [links[i].from, links[i].to])
+    s.spots.set(end, (s.spots.get(end) ?? []).map((spot) =>
+      spot.shape === k ? { shape: k, angle: deg(angleAbout(s.pos.get(end) as Point, arc.center)) } : spot,
+    ))
+}
+
+/** `v` turned by `turn` about `from`, then moved to `to`: every point in it, and any arc's start angle. */
+function moved<T>(v: T, m: { from: Point; to: Point; turn: number }): T {
+  if (Array.isArray(v)) return v.map((x) => moved(x, m)) as T
+  if (!v || typeof v !== 'object') return v
+  const o = v as Record<string, unknown>
+  if (typeof o.x === 'number' && typeof o.y === 'number') {
+    const [dx, dy] = [o.x - m.from.x, o.y - m.from.y]
+    const [c, s] = [Math.cos(m.turn), Math.sin(m.turn)]
+    return { ...o, x: m.to.x + dx * c - dy * s, y: m.to.y + dx * s + dy * c } as T
+  }
+  return Object.fromEntries(
+    Object.entries(o).map(([k, x]) => [k, k === 'start' && typeof x === 'number' ? x + m.turn : moved(x, m)]),
+  ) as T
+}
+
+/**
+ * A last pass, all else being equal, for smaller loops: each loop's arc between two variables
+ * placed before it tries bowing less, its own variables moving along and whatever hangs off only
+ * them moving with them. The smallest bow that leaves the first two tiers no worse is kept.
+ */
+function shrink({
+  state,
+  links,
+  loops,
+  radius,
+}: {
+  state: State
+  links: Link[]
+  loops: NamedLoop[]
+  radius: Radius
+}): State {
+  let best = state
+  const firstTwo = (x: Score) => ({ ...x, tiers: x.tiers.slice(0, 2) })
+  if (!best.score) best.score = scoreState({ state: best, links, loops, radius, rounding: true })
+  for (let pass = 0; pass < 3; pass++) {
+    const before = best
+    best.shapes.forEach((shape, k) => {
+      if (shape.kind !== 'arc' || shape.chord) return
+      const on = [...best.linkShape].filter(([, sh]) => sh === k).map(([i]) => i)
+      const first = on.find((i) => !on.some((j) => links[j].to === links[i].from))
+      if (first === undefined) return
+      const chain = [first]
+      while (chain.length < on.length) {
+        const next = on.find((j) => links[j].from === links[chain[chain.length - 1]].to)
+        if (next === undefined) return
+        chain.push(next)
       }
-  })
+      const ids = [links[first].from, ...chain.map((i) => links[i].to)]
+      const [a, b, inner] = [ids[0], ids[ids.length - 1], ids.slice(1, -1)]
+      if (!inner.length || a === b) return
+      const isChord = (i: number) => {
+        const sh = best.shapes[best.linkShape.get(i) ?? -1]
+        return sh?.kind === 'arc' && sh.chord === true
+      }
+      // Whatever hangs off each of the arc's own variables, reached other than by chords.
+      const owner = new Map<string, string>(inner.map((id) => [id, id]))
+      for (const id of inner) {
+        const todo = [id]
+        while (todo.length) {
+          const v = todo.pop() as string
+          for (const i of best.curves.keys()) {
+            if (chain.includes(i) || isChord(i) || (links[i].from !== v && links[i].to !== v)) continue
+            const w = links[i].from === v ? links[i].to : links[i].from
+            if (owner.get(w) === id) continue
+            if (w === a || w === b || owner.has(w)) return
+            owner.set(w, id)
+            todo.push(w)
+          }
+        }
+      }
+      const [pa, pb] = [best.pos.get(a) as Point, best.pos.get(b) as Point]
+      const c = Math.hypot(pb.x - pa.x, pb.y - pa.y) || 1
+      const m = { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 }
+      const curve = best.curves.get(chain[0]) as Curve
+      if (!curve.center || curve.ctrl) return
+      const total = chain.reduce((sum, i) => sum + (best.curves.get(i) as Curve).sweep, 0)
+      const top = at(curve.center, curve.r, angleAbout(pa, curve.center) + total / 2)
+      const side = Math.sign(-(pb.y - pa.y) * (top.x - m.x) + (pb.x - pa.x) * (top.y - m.y)) || 1
+      const now = Math.hypot(top.x - m.x, top.y - m.y) / c
+      for (const bulge of [...BULGES, 1.25, 1.5, 2].filter((x) => x < now - 0.02)) {
+        const arc = bulgeArc({ a: pa, b: pb, side, bulge })
+        if ((arc.r * arc.sweep) / (inner.length + 1) < LINK * 0.6) continue
+        const start = angleAbout(pa, arc.center)
+        const n = inner.length + 1
+        // Where along the arc its own variables sit: evenly, or slid toward either end.
+        const spacings = [[...inner.keys()].map((i) => (i + 1) / n), ...[-0.5, -0.25, 0.25, 0.5].map((lean) => [...inner.keys()].map((i) => (i + 1 + lean) / n))]
+        const built = spacings.map((shares) => {
+        const s = clone(best)
+        // Each of the arc's variables, and what hangs off it, turns with the arc's heading there.
+        const moves = new Map<string, { from: Point; to: Point; turn: number }>()
+        inner.forEach((id, i) => {
+          const to = at(arc.center, arc.r, start + arc.dir * arc.sweep * shares[i])
+          const from = best.pos.get(id) as Point
+          moves.set(id, { from, to, turn: angleAbout(to, arc.center) - angleAbout(from, curve.center as Point) })
+        })
+        for (const [w, id] of owner) s.pos.set(w, moved(best.pos.get(w) as Point, moves.get(id) as { from: Point; to: Point; turn: number }))
+        const shifted = new Set<number>()
+        const bent: number[] = []
+        for (const i of best.curves.keys()) {
+          if (chain.includes(i)) continue
+          const [f, t] = [owner.get(links[i].from), owner.get(links[i].to)]
+          if (f && f === t) {
+            const move = moves.get(f) as { from: Point; to: Point; turn: number }
+            s.curves.set(i, moved(best.curves.get(i) as Curve, move))
+            const sh = best.linkShape.get(i)
+            if (sh !== undefined && sh !== k && !shifted.has(sh)) {
+              shifted.add(sh)
+              s.shapes[sh] = moved(best.shapes[sh], move)
+              for (const [w, id] of owner)
+                if (id === f)
+                  s.spots.set(w, (s.spots.get(w) ?? []).map((spot) =>
+                    spot.shape === sh && spot.angle !== null ? { ...spot, angle: deg((spot.angle * Math.PI) / 180 + move.turn) } : spot,
+                  ))
+            }
+          } else if (f || t) {
+            keepBow({ before: best, s, i, links })
+            bent.push(i)
+          }
+        }
+        for (const id of ids) s.spots.set(id, (s.spots.get(id) ?? []).filter((spot) => spot.shape !== k))
+        s.shapes[k] = { ...shape, center: arc.center, r: arc.r }
+        chainOnCircle({ state: s, ids, chain, center: arc.center, r: arc.r, dir: arc.dir, shape: k })
+        s.score = scoreState({ state: s, links, loops, radius, rounding: true })
+        return { s, bent }
+        })
+        const { s, bent } = built.reduce((x, y) => (compareScores(y.s.score as Score, x.s.score as Score) < 0 ? y : x))
+        // The arc's last link may leave the circle and bow on its own, to arrive at a clear angle.
+        const last = chain[chain.length - 1]
+        for (const side of [1, -1])
+          for (const bow of BULGES) {
+            const t = clone(s)
+            const own = t.shapes.push({ kind: 'arc', center: arc.center, r: arc.r, loop: shape.loop, chord: true }) - 1
+            t.linkShape.set(last, own)
+            t.spots.set(b, (t.spots.get(b) ?? []).map((spot) => (spot.shape === k ? { shape: own, angle: spot.angle } : spot)))
+            setBow({ s: t, i: last, links, side, bulge: bow })
+            t.score = scoreState({ state: t, links, loops, radius, rounding: true })
+            if (compareScores(t.score, s.score as Score) < 0) Object.assign(s, t)
+          }
+        // A chord whose variable moved may now do better bowing another way.
+        for (const i of bent)
+          for (const side of [1, -1])
+            for (const bow of BULGES) {
+              const t = clone(s)
+              setBow({ s: t, i, links, side, bulge: bow })
+              t.score = scoreState({ state: t, links, loops, radius, rounding: true })
+              if (compareScores(t.score, s.score as Score) < 0) Object.assign(s, t)
+            }
+        if (compareScores(firstTwo(s.score as Score), firstTwo(best.score as Score)) <= 0) {
+          best = s
+          break
+        }
+      }
+    })
+    if (best === before) break
+  }
+  return best
+}
+
+const SLIDES = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]
+
+/**
+ * A last pass: a variable on one circle, between a neighbour on each side, with its other links
+ * free chords, slides along that circle. Its circle's links follow; its chords keep their bow.
+ * A loop can come in a long way when one variable moves along another loop's circle.
+ */
+function slide({
+  state,
+  links,
+  loops,
+  radius,
+}: {
+  state: State
+  links: Link[]
+  loops: NamedLoop[]
+  radius: Radius
+}): State {
+  let best = state
+  const scored = (s: State) => {
+    s.score = scoreState({ state: s, links, loops, radius, rounding: true })
+    return s
+  }
+  if (!best.score) scored(best)
+  for (let pass = 0; pass < 2; pass++) {
+    const before = best
+    for (const id of best.pos.keys()) {
+      const own = [...best.curves.keys()].filter((i) => links[i].from === id || links[i].to === id)
+      const shapeOf = (i: number) => best.shapes[best.linkShape.get(i) ?? -1]
+      const isChord = (i: number) => {
+        const sh = shapeOf(i)
+        return sh?.kind === 'arc' && sh.chord === true && best.curves.get(i)?.center !== null
+      }
+      const onCircle = own.filter((i) => !isChord(i))
+      if (onCircle.length !== 2) continue
+      const [into, out] = [onCircle.find((i) => links[i].to === id), onCircle.find((i) => links[i].from === id)]
+      if (into === undefined || out === undefined || best.linkShape.get(into) !== best.linkShape.get(out)) continue
+      const index = best.linkShape.get(into) as number
+      const [c0, c1] = [best.curves.get(into) as Curve, best.curves.get(out) as Curve]
+      if (!c0.center || !c1.center || c0.ctrl || c1.ctrl) continue
+      const { center, r } = c0
+      const dir = Math.sign(c0.sweep) || 1
+      const [u, w] = [best.pos.get(links[into].from) as Point, best.pos.get(links[out].to) as Point]
+      const au = angleAbout(u, center)
+      const travel = ((((angleAbout(w, center) - au) * dir) % TAU) + TAU) % TAU
+      for (const share of SLIDES) {
+        const p = at(center, r, au + dir * travel * share)
+        const s = clone(best)
+        s.pos.set(id, p)
+        s.curves.set(into, arcCurve({ center, r, p0: u, p1: p, dir }))
+        s.curves.set(out, arcCurve({ center, r, p0: p, p1: w, dir }))
+        s.spots.set(id, (s.spots.get(id) ?? []).map((spot) => (spot.shape === index ? { shape: index, angle: deg(angleAbout(p, center)) } : spot)))
+        // Each chord keeps its side and how far it bows for its length.
+        for (const i of own.filter(isChord)) keepBow({ before: best, s, i, links })
+        if (compareScores(scored(s).score as Score, best.score as Score) < 0) best = s
+      }
+    }
+    if (best === before) break
+  }
   return best
 }
 

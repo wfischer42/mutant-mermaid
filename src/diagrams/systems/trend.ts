@@ -63,6 +63,7 @@ export function drawTrend({
   w = TREND_W,
   h: height = TREND_H,
   axes = true,
+  goal: showGoal = true,
 }: {
   trend: Trend
   cx: number
@@ -72,6 +73,8 @@ export function drawTrend({
   w?: number
   h?: number
   axes?: boolean
+  /** Draw the dashed level it settles at or grows from. */
+  goal?: boolean
 }): string {
   const shape = SHAPES[trend]
   const x = cx - w / 2
@@ -79,7 +82,7 @@ export function drawTrend({
   const at = (t: number) => `${n(x + t * w)} ${n(y + height - shape.y(t) * height)}`
   const points = Array.from({ length: STEPS + 1 }, (_, i) => at(i / STEPS))
   const goal =
-    shape.goal === undefined
+    shape.goal === undefined || !showGoal
       ? ''
       : h('path', {
           d: `M${n(x)} ${n(y + height - shape.goal * height)}H${n(x + w)}`,

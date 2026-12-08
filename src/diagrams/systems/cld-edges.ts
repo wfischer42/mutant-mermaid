@@ -10,6 +10,8 @@ import {
 } from './link-arc.ts'
 import { type LayoutNode, onDot, type Ring } from './cld-layout.ts'
 import { byPriority, routes } from './cld-routes.ts'
+import { MERGE } from './cld-score.ts'
+import { wrapAngle } from './vec.ts'
 import type { Trend } from './trend.ts'
 import type { Link, NamedLoop } from './model.ts'
 
@@ -79,7 +81,7 @@ export function buildEdges({
         return curve ? { index, curve, owner: rings.find((r) => r.loop.cycle.links.includes(index)) ?? null } : null
       })
     : routes({ nodes, links, rings })
-  return drawn.flatMap((route) => {
+  const out = drawn.flatMap((route) => {
     if (!route) return []
     const link = links[route.index]
     const from = nodes.get(link.from)
@@ -102,5 +104,23 @@ export function buildEdges({
         owner,
       },
     ]
+  })
+  return merged({ edges: out, nodes })
+}
+
+/**
+ * Arrows arriving at a variable along one line (see MERGE) draw as one arrowhead, pointing along
+ * that line: each curve's own tip turns off it, which would splay the heads apart.
+ */
+function merged({ edges, nodes }: { edges: Edge[]; nodes: Map<string, LayoutNode> }): Edge[] {
+  return edges.map((e) => {
+    const at = curveHeading({ curve: e.curve, t: 1 })
+    const same = edges.filter(
+      (o) => o.link.to === e.link.to && Math.abs(wrapAngle(curveHeading({ curve: o.curve, t: 1 }) - at)) < MERGE,
+    )
+    const to = nodes.get(e.link.to)
+    if (same.length < 2 || !to) return e
+    const back = Math.hypot(e.tip.x - to.x, e.tip.y - to.y)
+    return { ...e, tip: { x: to.x - Math.cos(at) * back, y: to.y - Math.sin(at) * back }, heading: at }
   })
 }

@@ -21,6 +21,8 @@ export interface ScoreNode {
   y: number
   /** The dot's radius. */
   r: number
+  /** The label's size; a typical one when left out. */
+  label?: { w: number; h: number }
 }
 
 export interface ScoreLink {
@@ -50,14 +52,28 @@ const SAME = 4
 const DOUBLED = 10
 /** A crossing shallower than this reads as two lines merging: counted as doubled. */
 const SHALLOW = (15 * Math.PI) / 180
-/** Link ends at a variable closer than this crowd its arrowheads. */
-const TIGHT = 0.35
+/** Link ends at a variable closer than this (about 15°) crowd its arrowheads. */
+const TIGHT = 0.26
+/** Link ends this close, both arrows or both tails, read as one merged end. */
+export const MERGE = 0.02
 const SHORT = 120
 const LONG = 420
 /** A label slot: a box beside the dot, in one of eight directions. */
-const SLOT = { w: 110, h: 34, gap: 8 }
-/** Clearance a loop marker needs inside its loop. */
-const MARKER = 38
+/** A typical label, for variables whose label size isn't known. */
+const SLOT = { w: 110, h: 34 }
+/** How far a label may sit from its dot, as the label placer tries. */
+const LABEL_GAPS = [6, 16, 28]
+/** Clearance a loop marker needs round it. */
+const MARKER = 26
+/** How far outside its loop a marker may sit and still read as the loop's. */
+const BESIDE = MARKER + 30
+/** A link reaching this far past every variable sticks out of the drawing. */
+export const REACH = 90
+/**
+ * A loop drawn this many times longer than the shortest way round its variables (their convex
+ * hull) is bigger than it needs to be. A ring of variables is about 1.1.
+ */
+const OVERSIZE = 1.7
 /** Two links closer than this, away from any dot, read as one thick line or a tangle. */
 const NEAR = 15
 /** Near a dot links meet anyway: only closeness farther out counts. */
@@ -270,6 +286,38 @@ function linksBetween(links: ScoreLink[]): LinkOf {
   return (from, to) => byEnds.get(`${from}\n${to}`)
 }
 
+/** The convex hull of points, clockwise on screen. */
+function hull(points: Point[]): Point[] {
+  const ps = [...points].sort((a, b) => a.x - b.x || a.y - b.y)
+  if (ps.length < 3) return ps
+  const cross = (o: Point, a: Point, b: Point) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+  const half = (list: Point[]) => {
+    const out: Point[] = []
+    for (const p of list) {
+      while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], p) <= 0) out.pop()
+      out.push(p)
+    }
+    return out.slice(0, -1)
+  }
+  return [...half(ps), ...half([...ps].reverse())]
+}
+
+/**
+ * How far each link reaches outside the convex hull of the variables. A link bows a little to
+ * go round; one reaching far past every variable makes the drawing sprawl.
+ */
+export function reachPast({ nodes, samples }: { nodes: Point[]; samples: Point[][] }): number[] {
+  const h = hull(nodes)
+  if (h.length < 3) return samples.map(() => 0)
+  const sides = h.map((a, i) => {
+    const b = h[(i + 1) % h.length]
+    return { a, dx: b.x - a.x, dy: b.y - a.y, len: Math.hypot(b.x - a.x, b.y - a.y) || 1 }
+  })
+  // Past the hull: the farthest past any side's line (all are ≤ 0 inside).
+  const outside = (p: Point) => Math.max(0, ...sides.map((s) => -(s.dx * (p.y - s.a.y) - s.dy * (p.x - s.a.x)) / s.len))
+  return samples.map((ps) => Math.max(0, ...ps.map(outside)))
+}
+
 /** Rounds a positive quantity to 5% steps, so tiny differences don't decide anything. */
 function steps(value: number): number {
   return value > 0 ? Math.round(Math.log(value) / Math.log(1.05)) : 0
@@ -281,6 +329,7 @@ export function scoreDrawing({
   loops,
   firstOnly = false,
   pending = [],
+  sprawl = true,
 }: {
   nodes: ScoreNode[]
   links: ScoreLink[]
@@ -289,6 +338,8 @@ export function scoreDrawing({
   firstOnly?: boolean
   /** Links still to draw between variables already placed (while laying out): shorter is better. */
   pending?: { from: string; to: string }[]
+  /** Count links reaching far past the variables (off for a search that may sprawl first). */
+  sprawl?: boolean
 }): Score {
   const byId = new Map(nodes.map((n) => [n.id, n]))
   const linkOf = linksBetween(links)
@@ -371,7 +422,7 @@ export function scoreDrawing({
         )
           enclosed++
   if (firstOnly) {
-    const zero = { unlabelled: 0, noMarker: 0, tight: 0, lengths: 0, close: 0, inward: 0, stretch: 0, spread: 0, unround: 0 }
+    const zero = { unlabelled: 0, noMarker: 0, tight: 0, lengths: 0, close: 0, far: 0, oversize: 0, inward: 0, stretch: 0, spread: 0, unround: 0 }
     return { tiers: [[through, doubled, crossings, enclosed], [0, 0, 0, 0, 0], [0], [0], [0, 0]], measures: { through, doubled, crossings, enclosed, ...zero } }
   }
   const SPACING = 6
@@ -386,33 +437,46 @@ export function scoreDrawing({
     const k = key(cellOf(q.x), cellOf(q.y))
     cells.get(k)?.push(q) ?? cells.set(k, [q])
   }
-  const sampled = (box: { x: number; y: number; w: number; h: number }) => {
+  // Which link each sample is on, and the samples by each link's arrowhead.
+  const lineOf = new Map<Point, number>()
+  sampledLinks.forEach((ps, i) => ps.forEach((p) => lineOf.set(p, i)))
+  const tips = new Set(
+    links.flatMap((l, i) => {
+      const to = byId.get(l.to)
+      return to ? sampledLinks[i].filter((p) => Math.hypot(p.x - to.x, p.y - to.y) < to.r + 16) : []
+    }),
+  )
+  // A label is drawn on a halo, so it may lie across one link; not across two, an arrowhead or a dot.
+  const blocked = (box: { x: number; y: number; w: number; h: number }, self: ScoreNode) => {
+    const under = new Set<number>()
     for (let i = cellOf(box.x); i <= cellOf(box.x + box.w); i++)
       for (let j = cellOf(box.y); j <= cellOf(box.y + box.h); j++)
         for (const p of cells.get(key(i, j)) ?? [])
-          if (p.x > box.x && p.x < box.x + box.w && p.y > box.y && p.y < box.y + box.h) return true
-    return false
-  }
-  const blocked = (box: { x: number; y: number; w: number; h: number }, self: ScoreNode) =>
-    sampled(box) ||
-    nodes.some(
+          if (p.x > box.x && p.x < box.x + box.w && p.y > box.y && p.y < box.y + box.h) {
+            if (tips.has(p)) return true
+            under.add(lineOf.get(p) ?? -1)
+            if (under.size > 1) return true
+          }
+    return nodes.some(
       (n) => n !== self && n.x + n.r > box.x && n.x - n.r < box.x + box.w && n.y + n.r > box.y && n.y - n.r < box.y + box.h,
     )
+  }
   let unlabelled = 0
   for (const node of nodes) {
-    const free = Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4).some((a) => {
-      const reach = node.r + SLOT.gap
-      const cx = node.x + Math.cos(a) * (reach + SLOT.w / 2)
-      const cy = node.y + Math.sin(a) * (reach + SLOT.h / 2)
-      return !blocked({ x: cx - SLOT.w / 2, y: cy - SLOT.h / 2, w: SLOT.w, h: SLOT.h }, node)
-    })
+    const { w, h } = node.label ?? SLOT
+    // Beside the dot, as the label placer puts it: its nearest edge `gap` off the dot.
+    const free = LABEL_GAPS.some((gap) =>
+      Array.from({ length: 16 }, (_, i) => (i * Math.PI) / 8).some((a) => {
+        const [ux, uy] = [Math.cos(a), Math.sin(a)]
+        const d = node.r + gap + Math.min(w / 2 / Math.abs(ux || 1e-9), h / 2 / Math.abs(uy || 1e-9))
+        return !blocked({ x: node.x + ux * d - w / 2, y: node.y + uy * d - h / 2, w, h }, node)
+      }),
+    )
     if (!free) unlabelled++
   }
   // Pairs of links running side by side: samples of one within NEAR of the other, away from
   // every end, for longer than RUN. Doubled lines are counted in tier 1; one clover's petals
   // meet at their hub by design.
-  const owner = new Map<Point, number>()
-  sampledLinks.forEach((ps, i) => ps.forEach((p) => owner.set(p, i)))
   const ends = links.map((l) => [l.curve.p0, l.curve.p1])
   const clearOfEnds = (p: Point, i: number) => ends[i].every((e) => Math.hypot(p.x - e.x, p.y - e.y) > CLEAR_OF_ENDS)
   const runs = new Map<number, number>()
@@ -423,12 +487,20 @@ export function scoreDrawing({
       for (let x = cellOf(p.x) - 1; x <= cellOf(p.x) + 1; x++)
         for (let y = cellOf(p.y) - 1; y <= cellOf(p.y) + 1; y++)
           for (const q of cells.get(key(x, y)) ?? []) {
-            const k = owner.get(q) ?? i
+            const k = lineOf.get(q) ?? i
             if (k > i && !seen.has(k) && Math.hypot(q.x - p.x, q.y - p.y) < NEAR && clearOfEnds(p, k)) seen.add(k)
           }
       for (const k of seen) runs.set(i * links.length + k, (runs.get(i * links.length + k) ?? 0) + SPACING)
     }
   })
+  const far = reachPast({ nodes, samples: sampledLinks }).reduce((sum, d) => sum + Math.floor(d / REACH), 0)
+  // Loops much bigger than the way round their variables needs. Not two-variable loops: holding
+  // those in flattens them into slivers whose two links nearly touch.
+  const oversize = outlines.filter(({ loop, shape }) => {
+    if (!shape || loop.length < 3) return false
+    const h = hull(loop.flatMap((id) => byId.get(id) ?? []))
+    return h.length >= 3 && perimeter(shape) > OVERSIZE * perimeter(h)
+  }).length
   let close = 0
   for (const [pair, run] of runs) {
     const [a, b] = [links[Math.floor(pair / links.length)], links[pair % links.length]]
@@ -448,27 +520,35 @@ export function scoreDrawing({
     let room = false
     // Row by row, where the outline's edges cross the row: a point is inside when an odd number
     // of them lie to its right (the same sum `inside` does, once per row instead of per point).
-    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+    // A marker may also sit just outside its loop, within BESIDE of the outline.
+    const [x0, x1, y0, y1] = [Math.min(...xs) - BESIDE, Math.max(...xs) + BESIDE, Math.min(...ys) - BESIDE, Math.max(...ys) + BESIDE]
     const rows: number[][] = []
     for (let y = y0; y <= y1; y += 8) rows.push(rowCrossings({ polygon: shape, y }))
+    const beside = (p: Point) => shape.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < BESIDE)
     for (let x = x0; x <= x1 && !room; x += 8)
       for (let y = y0, r = 0; y <= y1 && !room; y += 8, r++) {
-        if (!insideRow({ xs: rows[r], x })) continue
         const p = { x, y }
-        room = clearOf(p) && nodes.every((n) => Math.hypot(n.x - x, n.y - y) >= MARKER + n.r)
+        room =
+          clearOf(p) &&
+          nodes.every((n) => Math.hypot(n.x - x, n.y - y) >= MARKER + n.r) &&
+          (insideRow({ xs: rows[r], x }) || beside(p))
       }
     if (!room) noMarker++
   }
   let tight = 0
   for (const node of nodes) {
     const rays = links.flatMap((l) => [
-      ...(l.from === node.id ? [curveHeading({ curve: l.curve, t: 0 })] : []),
-      ...(l.to === node.id ? [curveHeading({ curve: l.curve, t: 1 }) + Math.PI] : []),
+      ...(l.from === node.id ? [{ a: curveHeading({ curve: l.curve, t: 0 }), out: true }] : []),
+      ...(l.to === node.id ? [{ a: curveHeading({ curve: l.curve, t: 1 }) + Math.PI, out: false }] : []),
     ])
-    const sorted = rays.map((a) => ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)).sort((x, y) => x - y)
-    sorted.forEach((a, i) => {
-      const next = i + 1 < sorted.length ? sorted[i + 1] : sorted[0] + Math.PI * 2
-      if (sorted.length > 1 && next - a < TIGHT) tight++
+    const sorted = rays
+      .map((r) => ({ ...r, a: ((r.a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) }))
+      .sort((x, y) => x.a - y.a)
+    sorted.forEach((r, i) => {
+      const next = i + 1 < sorted.length ? sorted[i + 1] : { ...sorted[0], a: sorted[0].a + Math.PI * 2 }
+      const gap = next.a - r.a
+      // Arrows (or tails) arriving along one line merge into one; only near misses crowd.
+      if (sorted.length > 1 && gap < TIGHT && !(gap < MERGE && r.out === next.out)) tight++
     })
   }
   const lengths = links.filter((l) => {
@@ -500,6 +580,8 @@ export function scoreDrawing({
     tight,
     lengths,
     close,
+    far,
+    oversize,
     inward,
     stretch: steps(
       pending.reduce((sum, l) => {
@@ -513,7 +595,7 @@ export function scoreDrawing({
   return {
     tiers: [
       [measures.through, measures.doubled, measures.crossings, measures.enclosed],
-      [measures.unlabelled, measures.noMarker, measures.tight, measures.lengths, measures.close],
+      [measures.unlabelled, measures.noMarker, measures.tight, measures.lengths, measures.close, sprawl ? measures.far : 0, sprawl ? measures.oversize : 0],
       // Its own tier: going round only decides once labels, markers and link ends are settled.
       [measures.inward],
       // Its own tier, before compactness: variables still to be linked should sit near each other.

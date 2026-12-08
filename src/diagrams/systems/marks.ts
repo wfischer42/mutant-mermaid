@@ -37,7 +37,7 @@ export interface Badge {
 }
 
 /** Size of a loop marker with its name, centered on the badge horizontally. */
-export function badgeSize({ badge, kit, size }: { badge: Badge; kit: TextKit; size: number }): {
+export function badgeSize({ badge, kit, size, scale = 1 }: { badge: Badge; kit: TextKit; size: number; scale?: number }): {
   w: number
   h: number
   above: number
@@ -47,10 +47,11 @@ export function badgeSize({ badge, kit, size }: { badge: Badge; kit: TextKit; si
     ...badge.name.map((line) => kit.width(line, { size, weight: WEIGHT.heading })),
   )
   const nameH = badge.name.length ? badge.name.length * kit.lineHeight({ size }) + 6 : 0
+  const ring = LOOP_RING * scale
   return {
-    w: Math.max(LOOP_RING * 2 + 10, nameW + 8),
-    h: LOOP_RING * 2 + 8 + nameH,
-    above: LOOP_RING + 4,
+    w: Math.max(ring * 2 + 10, nameW + 8),
+    h: ring * 2 + 8 + nameH,
+    above: ring + 4,
   }
 }
 
@@ -159,6 +160,43 @@ export function drawBadge({
     'g',
     { ...target({ id: badge.tag, kind: 'loop', tint: sw.strong }), class: 'loop' },
     ...parts,
+  )
+}
+
+/** A CLD loop marker's radius: a closed ring holding its behaviour over time. */
+export const LOOP_MARK = 16
+
+/**
+ * A CLD loop marker: a closed ring with an arrowhead at the top turning the loop's way, and the
+ * loop's behaviour over time filling it. The name sits beneath.
+ */
+export function drawLoopMark({ badge, at, kit, tokens }: { badge: Badge; at: Point; kit: TextKit; tokens: Tokens }): string {
+  const { swatch: sw } = badge
+  const r = LOOP_MARK
+  const dir = badge.clockwise ? 1 : -1
+  const nameSize = 12.5
+  const nameH = badge.name.length * kit.lineHeight({ size: nameSize })
+  return h(
+    'g',
+    { ...target({ id: badge.tag, kind: 'loop', tint: sw.strong }), class: 'loop' },
+    h('circle', { cx: at.x, cy: at.y, r: r + 4, fill: tokens.bg, opacity: 0.85 }),
+    badge.trend
+      ? drawTrend({ trend: badge.trend, cx: at.x, cy: at.y + 1, w: r * 1.45, h: r * 0.85, ink: sw.strong, tokens, axes: false, goal: false })
+      : '',
+    h('circle', { cx: at.x, cy: at.y, r, fill: 'none', stroke: sw.stroke, 'stroke-width': 1.8 }),
+    h('path', { d: arrowHead({ tip: { x: at.x + dir * 5, y: at.y - r }, angle: dir > 0 ? 0 : Math.PI, size: 10 }), fill: sw.strong }),
+    badge.name.length
+      ? text({
+          x: at.x,
+          y: at.y + r + 8 + nameH / 2,
+          lines: badge.name,
+          size: nameSize,
+          weight: WEIGHT.heading,
+          fill: sw.strong,
+          lineHeight: kit.lineHeight({ size: nameSize }),
+          shift: kit.baselineShift({ size: nameSize }),
+        })
+      : '',
   )
 }
 

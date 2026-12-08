@@ -15,7 +15,7 @@ import { dotBox, type LayoutNode, layoutCld, type Ring } from './cld-layout.ts'
 import { crowding, type Obstacles, placeLabels, placeMarkers, placeSigns } from './cld-spots.ts'
 import { chooseLoops, findCycles } from './cycles.ts'
 import { curveHeading, curvePath, curvePoint } from './link-arc.ts'
-import { drawBadge, drawDelay, drawSign, loopSwatch } from './marks.ts'
+import { drawDelay, drawLoopMark, drawSign, loopSwatch } from './marks.ts'
 import { type Link, linkIds, type NamedLoop, type SystemsModel } from './model.ts'
 import { drawTrend, type Trend } from './trend.ts'
 import { type Box, bounds, boxAt, centroid, inflate, signedArea } from './vec.ts'
@@ -165,6 +165,15 @@ function kindFills({ model, ctx }: { model: SystemsModel; ctx: Context }): Map<s
 }
 
 const KEY_DOT = 7
+/** Pointing at a loop's marker fades every link not on that loop. */
+function loopHoverCss(views: LoopView[]): string {
+  return views
+    .map(({ loop: { tag } }) => {
+      const t = JSON.stringify(tag)
+      return `svg:has([data-mm-kind=loop][data-mm-id=${t}]:hover) [data-mm-loops]:not([data-mm-loops~=${t}]){opacity:.15}`
+    })
+    .join('') + '[data-mm-loops]{transition:opacity .15s}'
+}
 const KEY_SIZE = 13
 const KEY_ROW = 24
 
@@ -274,6 +283,8 @@ function drawNode({
       fill: tokens.fg,
       lineHeight: kit.lineHeight({ size: LABEL }),
       shift: kit.baselineShift({ size: LABEL }),
+      // A halo in the background color, so a name laid across a link still reads.
+      extra: { stroke: tokens.bg, 'stroke-width': 5, 'stroke-linejoin': 'round', 'paint-order': 'stroke' },
     }),
   )
 }
@@ -281,7 +292,7 @@ function drawNode({
 /** A negative link is dotted: round caps on zero-length dashes, so the line reads apart from a + link. */
 export const NEGATIVE_DOTS = '0 6'
 
-function drawEdge({ edge, id, ctx }: { edge: Edge; id: string; ctx: Context }): string {
+function drawEdge({ edge, id, loops, ctx }: { edge: Edge; id: string; loops: string; ctx: Context }): string {
   const stroke = edge.color?.stroke ?? ctx.tokens.muted
   const strong = edge.color?.strong ?? ctx.tokens.fg
   const negative = edge.link.polarity === '-'
@@ -307,7 +318,7 @@ function drawEdge({ edge, id, ctx }: { edge: Edge; id: string; ctx: Context }): 
       }),
     )
   }
-  return h('g', target({ id, kind: 'link', tint: stroke }), ...parts)
+  return h('g', { ...target({ id, kind: 'link', tint: stroke }), 'data-mm-loops': loops }, ...parts)
 }
 
 /**
@@ -492,7 +503,7 @@ export function renderCld(model: SystemsModel, ctx: Context): Drawing {
   const v2: V2Layout | null =
     ctx.options.layout === 'v2'
       ? span('cld:layout-v2', () =>
-          layoutV2({ variables: model.variables, links, loops, radius: (id) => byId.get(id)?.r ?? DOT }),
+          layoutV2({ variables: model.variables, links, loops, radius: Object.assign((id: string) => byId.get(id)?.r ?? DOT, { label: (id: string) => byId.get(id)?.label }) }),
         )
       : null
   if (v2) for (const node of nodes) Object.assign(node, v2.positions.get(node.id) ?? { x: 0, y: 0 })
@@ -534,6 +545,7 @@ export function renderCld(model: SystemsModel, ctx: Context): Drawing {
   const width = Math.max(frame.w, titleW) + margin * 2
   const dx = margin - frame.x + (width - margin * 2 - frame.w) / 2
   const rows = legendRows({ model, width: width - margin * 2, ctx })
+  const loopsOf = (i: number) => views.filter((v) => v.loop.cycle.links.includes(i)).map((v) => v.loop.tag).join(' ')
   const legendY = top + frame.h + margin / 2
   const look = tokens.look === 'sketch' ? { filter: 'url(#mm-ink)' } : {}
   const signMarks = edges.map((edge, i) =>
@@ -601,7 +613,7 @@ export function renderCld(model: SystemsModel, ctx: Context): Drawing {
       h(
         'g',
         { class: 'links', ...look },
-        ...edges.map((edge) => drawEdge({ edge, id: ids[edge.index], ctx })),
+        ...edges.map((edge) => drawEdge({ edge, id: ids[edge.index], loops: loopsOf(edge.index), ctx })),
       ),
       h(
         'g',
@@ -621,7 +633,7 @@ export function renderCld(model: SystemsModel, ctx: Context): Drawing {
         'g',
         { class: 'loops' },
         ...markers.map((m) =>
-          drawBadge({ badge: m.badge, at: m.at, kit, tokens }),
+          drawLoopMark({ badge: m.badge, at: m.at, kit, tokens }),
         ),
       ),
       h('g', { class: 'signs' }, ...signMarks),
@@ -641,7 +653,8 @@ export function renderCld(model: SystemsModel, ctx: Context): Drawing {
         })
       : '')
   const legendH =
-    (rows.length ? rows.length * KEY_ROW + margin / 2 : 0) + (keyLines.length ? keyLines.length * KEY_LINE + margin / 2 : 0)
+    (rows.length ? rows.length * KEY_ROW + margin / 2 : 0) +
+    (keyLines.length ? keyLines.length * KEY_LINE + margin / 2 : 0)
   const diagnostics = crowded({ model, loops }).length ? [] : tangles({ edges, nodes })
-  return { width, height: top + frame.h + margin + legendH, body, title, diagnostics }
+  return { width, height: top + frame.h + margin + legendH, body, title, diagnostics, css: loopHoverCss(views) }
 }

@@ -4,7 +4,7 @@ import type { Context } from '../../core/types.ts'
 import type { Edge, LoopView } from './cld-edges.ts'
 import type { LayoutNode } from './cld-layout.ts'
 import { curveHeading, curvePoint, curveSamples, curveStep } from './link-arc.ts'
-import { type Badge, badgeSize, LOOP_RING } from './marks.ts'
+import { type Badge, badgeSize, LOOP_MARK, LOOP_RING } from './marks.ts'
 import {
   type Box,
   bounds,
@@ -23,8 +23,11 @@ import {
  * part of it no other loop covers; within that, the clearest spot wins.
  */
 
+/** A CLD loop marker's size against the shared one (see LOOP_MARK). */
+const MARKER_SCALE = LOOP_MARK / LOOP_RING
+
 /** Half the span of a marker's badge, which must sit inside its loop; the name may run over. */
-const DISC = LOOP_RING
+const DISC = LOOP_RING * MARKER_SCALE
 /** How far a label may sit from its dot: snug first, a little off when links crowd it. */
 const GAPS = [6, 16, 28, 44, 60]
 
@@ -64,6 +67,23 @@ function cellsOf(points: Point[]): Map<number, Point[]> {
   }
   cellsByPoints.set(points, cells)
   return cells
+}
+
+/** How far `p` is from the nearest link, dot, label or marker, up to `cap`. */
+function clearance({ p, obstacles, cap }: { p: Point; obstacles: Obstacles; cap: number }): number {
+  let d = cap
+  const cells = cellsOf(obstacles.points)
+  const reach = Math.ceil(cap / CELL)
+  const [ci, cj] = [Math.floor(p.x / CELL), Math.floor(p.y / CELL)]
+  for (let i = ci - reach; i <= ci + reach; i++)
+    for (let j = cj - reach; j <= cj + reach; j++)
+      for (const q of cells.get(i * 2097152 + j) ?? []) d = Math.min(d, Math.hypot(q.x - p.x, q.y - p.y))
+  for (const b of obstacles.boxes) {
+    const dx = Math.max(b.x - p.x, 0, p.x - (b.x + b.w))
+    const dy = Math.max(b.y - p.y, 0, p.y - (b.y + b.h))
+    d = Math.min(d, Math.hypot(dx, dy))
+  }
+  return d
 }
 
 /** The outline of a loop as drawn: its links' full curves, end to end. */
@@ -138,9 +158,15 @@ interface Shape {
 /** How far outside its loop a marker may go when the inside is crowded. */
 const REACH = 70
 
+/** Open space round a marker worth seeking: beyond this a spot is as good as any. */
+const ROOM = 60
+/** How far apart markers try to keep. */
+const SPACING = 120
+
 /**
- * What a marker spot costs: crowding first, then lying outside its loop (more the further out),
- * inside other loops, and far from its loop's middle.
+ * What a marker spot costs: lying outside its loop (more the further out) first, then crowding,
+ * inside other loops, and how little open space is round it: a marker sits in the middle of the
+ * clearest part of its loop.
  */
 function spotCost({
   p,
@@ -163,15 +189,19 @@ function spotCost({
 }): number {
   const gap = within ? 0 : Math.min(...shape.outline.map((q) => Math.hypot(q.x - p.x, q.y - p.y)))
   return (
-    (within ? 0 : 300 + gap * 4) +
+    (within ? 0 : 600 + gap * 6) +
     shared * 120 +
     crowding({ box: boxAt({ center: p, w: DISC * 2 + 18, h: DISC * 2 + 18 }), obstacles }) * 3 +
     crowding({ box: inflate({ box, pad: 4 }), obstacles }) * 1.5 +
-    Math.hypot(p.x - middle.x, p.y - middle.y) * 0.4
+    (ROOM - clearance({ p, obstacles, cap: ROOM })) * 4 +
+    Math.hypot(p.x - middle.x, p.y - middle.y) * 0.2
   )
 }
 
-/** Places each loop's marker in the clearest spot inside its loop or just beside it. */
+/**
+ * Places each loop's marker: centered in the clearest part of its loop where no other loop is,
+ * or else just outside its loop's outer edge, apart from the other markers.
+ */
 export function placeMarkers({
   views,
   edges,
@@ -184,11 +214,12 @@ export function placeMarkers({
   ctx: Context
 }): Marker[] {
   const shapes = views.map((view) => ({ view, outline: loopOutline({ view, edges }) }))
+  const placed: Point[] = []
   return shapes.map((shape) => {
     const { view } = shape
     const badge = badgeFor({ view, ctx })
     badge.clockwise = signedArea(shape.outline) >= 0
-    const size = badgeSize({ badge, kit: ctx.text, size: 12.5 })
+    const size = badgeSize({ badge, kit: ctx.text, size: 12.5, scale: MARKER_SCALE })
     const boxOf = (p: Point) => ({ x: p.x - size.w / 2, y: p.y - size.above, w: size.w, h: size.h })
     const frame = inflate({ box: bounds({ boxes: [], points: shape.outline }), pad: REACH })
     const middle = centroid(shape.outline)
@@ -203,15 +234,40 @@ export function placeMarkers({
     }
     // Loops covering all of this one (it nests inside them) cost nothing: no spot avoids them.
     const base = Math.min(...grid.filter((g) => g.within).map((g) => g.shared))
-    let best = middle
-    let bestCost = Infinity
-    for (const { p, within, shared } of grid) {
-      const cost = spotCost({ p, box: boxOf(p), shape, within, shared: Math.max(0, shared - base), middle, obstacles })
-      if (cost < bestCost) {
-        bestCost = cost
-        best = p
+    const room = (p: Point) => clearance({ p, obstacles, cap: ROOM })
+    // Kept apart from the markers already placed, so each reads as its own loop's.
+    const apart = (p: Point) => SPACING - Math.min(SPACING, ...placed.map((q) => Math.hypot(q.x - p.x, q.y - p.y)))
+    const edge = (p: Point) => Math.min(...shape.outline.map((q) => Math.hypot(q.x - p.x, q.y - p.y)))
+    const pick = (spots: typeof grid, cost: (p: Point) => number) =>
+      spots.reduce<{ p: Point; c: number } | null>((acc, { p }) => {
+        const c = cost(p)
+        return !acc || c < acc.c ? { p, c } : acc
+      }, null)?.p ?? null
+    // Centered where only this loop is and there's room: unmistakably its own.
+    const centered = pick(
+      grid.filter((g) => g.within && g.shared === base && room(g.p) >= DISC + 8),
+      (p) => (ROOM - room(p)) * 4 + apart(p) + Math.hypot(p.x - middle.x, p.y - middle.y) * 0.2,
+    )
+    // Otherwise just outside its outer edge, in no other loop, away from other markers.
+    const outside = () =>
+      pick(
+        grid.filter((g) => !g.within && g.shared === 0 && edge(g.p) > DISC + 4 && edge(g.p) < DISC + 30 && room(g.p) >= DISC + 4),
+        (p) =>
+          crowding({ box: inflate({ box: boxOf(p), pad: 4 }), obstacles }) * 3 + (ROOM - room(p)) * 4 + apart(p) * 2 + edge(p) * 2,
+      )
+    let best = centered ?? outside()
+    if (!best) {
+      let bestCost = Infinity
+      best = middle
+      for (const { p, within, shared } of grid) {
+        const cost = spotCost({ p, box: boxOf(p), shape, within, shared: Math.max(0, shared - base), middle, obstacles })
+        if (cost < bestCost) {
+          bestCost = cost
+          best = p
+        }
       }
     }
+    placed.push(best)
     const box = boxOf(best)
     obstacles.boxes.push(box)
     return { view, badge, at: best, box }

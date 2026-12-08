@@ -1,6 +1,5 @@
-import type { Point } from '../../core/geometry.ts'
 import { curveHeading } from './link-arc.ts'
-import type { ScoreLink } from './cld-score.ts'
+import { REACH, reachPast, type ScoreLink } from './cld-score.ts'
 import type { Edge, LoopView } from './cld-edges.ts'
 import type { LayoutNode } from './cld-layout.ts'
 import { inside, loopOutline, type Marker } from './cld-spots.ts'
@@ -36,7 +35,7 @@ export function kinks({ links }: { links: ScoreLink[] }): { count: number; worst
 
 /**
  * Where the labels and markers actually landed: markers outside their own loop, and labels that
- * sit on a link or on another label or marker. The score only estimates room for them.
+ * sit across two links, on an arrowhead, or on another label or marker. The score only estimates room for them.
  */
 export function placed({
   edges,
@@ -50,53 +49,23 @@ export function placed({
   markers: Marker[]
 }): { markersOut: number; labelsHit: number } {
   const markersOut = markers.filter((m) => !inside({ p: m.at, polygon: loopOutline({ view: m.view, edges }) })).length
-  const points = edges.flatMap((e) => e.samples)
   const others = (box: Box) => [...labels, ...markers.map((m) => m.box)].filter((b) => b !== box)
+  // A label sits on a halo, so lying across one link is fine; two links, an arrowhead or another
+  // label or marker is not.
   const labelsHit = labels.filter(
-    (box) => points.some((p) => contains({ box, p })) || others(box).some((b) => overlap({ a: box, b }) > 0),
+    (box) =>
+      edges.filter((e) => e.samples.some((p) => contains({ box, p }))).length > 1 ||
+      edges.some((e) => contains({ box, p: e.tip })) ||
+      others(box).some((b) => overlap({ a: box, b }) > 0),
   ).length
   return { markersOut, labelsHit }
 }
 
-/** A loop reaching this far past every variable sticks out. */
-const REACH = 90
-
-/** The convex hull of points, clockwise on screen. */
-function hull(points: { x: number; y: number }[]): { x: number; y: number }[] {
-  const ps = [...points].sort((a, b) => a.x - b.x || a.y - b.y)
-  if (ps.length < 3) return ps
-  const cross = (o: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }) =>
-    (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
-  const half = (list: typeof ps) => {
-    const out: typeof ps = []
-    for (const p of list) {
-      while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], p) <= 0) out.pop()
-      out.push(p)
-    }
-    return out.slice(0, -1)
-  }
-  return [...half(ps), ...half([...ps].reverse())]
-}
-
 /**
- * Loops reaching well past the variables: how far each loop's links go outside the convex hull
- * of every variable, counting those beyond REACH. A link has to bow to reach round, but not far.
+ * Loops reaching well past the variables (see `reachPast`), counting those beyond REACH.
  */
 export function reach({ edges, nodes }: { edges: Edge[]; nodes: LayoutNode[] }): { far: number; most: number } {
-  const h = hull(nodes)
-  // Distance outside the hull: the largest distance past any of its edges' lines.
-  const outside = (p: Point) =>
-    h.length < 3
-      ? 0
-      : Math.max(
-          0,
-          ...h.map((a, i) => {
-            const b = h[(i + 1) % h.length]
-            const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
-            return -((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / len
-          }),
-        )
-  const each = edges.map((e) => Math.max(0, ...e.samples.map(outside)))
+  const each = reachPast({ nodes, samples: edges.map((e) => e.samples) })
   return { far: each.filter((d) => d > REACH).length, most: Math.round(Math.max(0, ...each)) }
 }
 

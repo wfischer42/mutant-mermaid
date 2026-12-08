@@ -1,0 +1,28 @@
+cld "A supply chain"
+  Demand -> Orders : +
+  Orders -> Backlog : +
+  Backlog -> Shipments : +
+  Shipments -> Backlog : -
+  Shipments -> Inventory : -
+  Inventory -> Shipments : +
+  Production -> Inventory : +
+  Inventory -> Production : -
+  Backlog -> Production : +
+  Production -> Supplier orders : +
+  Supplier orders -> Supplier backlog : +
+  Supplier backlog -> Lead time : +
+  Lead time -> Supplier orders : +
+  Lead time -> Safety stock : +
+  Safety stock -> Production : +
+  Backlog -> Delivery delay : +
+  Delivery delay -> Demand : -
+  Delivery delay -> Expediting : +
+  Expediting -> Shipments : +
+  Expediting -> Costs : +
+  Costs -> Price : +
+  Price -> Demand : -
+  Inventory -> Holding costs : +
+  Holding costs -> Costs : +
+  Supplier backlog -> Supplier capacity : +
+  Supplier capacity -> Supplier backlog : -
+  Supplier capacity -> Costs : +
