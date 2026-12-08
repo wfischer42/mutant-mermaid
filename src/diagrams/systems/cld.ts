@@ -1,5 +1,5 @@
 import { arrowHead } from '../../core/geometry.ts'
-import { target } from '../../core/hooks.ts'
+import { hitBox, target } from '../../core/hooks.ts'
 import { span } from '../../core/profile.ts'
 import { g, h, n, text } from '../../core/svg.ts'
 import { balance } from '../../core/text.ts'
@@ -258,6 +258,7 @@ function drawNode({
   return h(
     'g',
     target({ id: node.id, kind: 'variable', tint: tokens.muted }),
+    hitBox(bounds({ boxes: [dotBox(node), box], points: [] })),
     h('circle', {
       cx: n(node.x),
       cy: n(node.y),

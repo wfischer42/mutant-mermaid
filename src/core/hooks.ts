@@ -154,29 +154,21 @@ export interface HitArea {
 }
 
 /**
- * Invisible boxes over parts, drawn last so they catch the pointer whatever is under them. A
- * zero-opacity fill still counts as painted, so the browser hit-tests it; a still image shows
- * nothing.
+ * An invisible box that catches the pointer. A zero-opacity fill still counts as painted, so the
+ * browser hit-tests it; a still image shows nothing. Drawn first inside a part's group, it bridges
+ * the gaps between the part's shapes (a dot and its label), so moving between them stays on it.
  */
+export function hitBox(box: HitArea['box']): string {
+  return h('rect', { x: box.x, y: box.y, width: box.w, height: box.h, fill: '#000', 'fill-opacity': 0 })
+}
+
+/** Invisible boxes over parts, drawn last so they catch the pointer whatever is under them. */
 export function hitAreas(areas: HitArea[]): string {
   if (!areas.length) return ''
   return h(
     'g',
     { class: 'mm-hits' },
-    ...areas.map(({ id, kind, tint, box }) =>
-      h(
-        'g',
-        target({ id, kind, tint }),
-        h('rect', {
-          x: box.x,
-          y: box.y,
-          width: box.w,
-          height: box.h,
-          fill: '#000',
-          'fill-opacity': 0,
-        }),
-      ),
-    ),
+    ...areas.map(({ id, kind, tint, box }) => h('g', target({ id, kind, tint }), hitBox(box))),
   )
 }
 

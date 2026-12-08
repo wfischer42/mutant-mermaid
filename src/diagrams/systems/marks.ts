@@ -1,5 +1,5 @@
 import { arrowHead, type Point } from '../../core/geometry.ts'
-import { target } from '../../core/hooks.ts'
+import { hitBox, target } from '../../core/hooks.ts'
 import { h, n, text } from '../../core/svg.ts'
 import type { TextKit } from '../../core/text.ts'
 import type { Swatch, Tokens } from '../../theme/index.ts'
@@ -156,9 +156,11 @@ export function drawBadge({
         shift: kit.baselineShift({ size: nameSize }),
       }),
     )
+  const size = badgeSize({ badge, kit, size: nameSize, scale })
   return h(
     'g',
     { ...target({ id: badge.tag, kind: 'loop', tint: sw.strong }), class: 'loop' },
+    hitBox({ x: at.x - size.w / 2, y: at.y - size.above, w: size.w, h: size.h }),
     ...parts,
   )
 }
@@ -176,9 +178,13 @@ export function drawLoopMark({ badge, at, kit, tokens }: { badge: Badge; at: Poi
   const dir = badge.clockwise ? 1 : -1
   const nameSize = 12.5
   const nameH = badge.name.length * kit.lineHeight({ size: nameSize })
+  const nameW = Math.max(0, ...badge.name.map((line) => kit.width(line, { size: nameSize, weight: WEIGHT.heading })))
+  const w = Math.max((r + 4) * 2, nameW)
+  const bottom = badge.name.length ? r + 8 + nameH : r + 4
   return h(
     'g',
     { ...target({ id: badge.tag, kind: 'loop', tint: sw.strong }), class: 'loop' },
+    hitBox({ x: at.x - w / 2, y: at.y - r - 4, w, h: r + 4 + bottom }),
     h('circle', { cx: at.x, cy: at.y, r: r + 4, fill: tokens.bg, opacity: 0.85 }),
     badge.trend
       ? drawTrend({ trend: badge.trend, cx: at.x, cy: at.y + 1, w: r * 1.45, h: r * 0.85, ink: sw.strong, tokens, axes: false, goal: false })

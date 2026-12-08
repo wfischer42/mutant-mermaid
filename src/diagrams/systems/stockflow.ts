@@ -1,5 +1,5 @@
 import { arrowHead, type Point, roundedRect } from '../../core/geometry.ts'
-import { target } from '../../core/hooks.ts'
+import { hitBox, target } from '../../core/hooks.ts'
 import { g, h, n, text } from '../../core/svg.ts'
 import type { Context, Drawing } from '../../core/types.ts'
 import { corner, OUTLINE, pick, type Swatch, WEIGHT } from '../../theme/index.ts'
@@ -419,6 +419,7 @@ function drawFlow({
   return h(
     'g',
     { ...target({ id: flow.flow.id, kind: 'flow', tint: sw.stroke }), class: 'flow' },
+    hitBox(bounds({ boxes: [spot, boxAt({ center: v, w: s * 2, h: s * 2 })], points: [] })),
     h('path', {
       d,
       fill: 'none',
@@ -492,6 +493,7 @@ function drawAux({ aux, side, ctx }: { aux: AuxShape; side: AuxSide; ctx: Contex
   return h(
     'g',
     { ...target({ id: aux.id, kind: 'aux', tint: tokens.muted }), class: 'aux' },
+    hitBox(bounds({ boxes: [box, boxAt({ center: aux, w: AUX_R * 2, h: AUX_R * 2 })], points: [] })),
     h('circle', {
       cx: aux.x,
       cy: aux.y,

@@ -230,6 +230,17 @@ describe('rendering', () => {
     expect(legacy.diagnostics).toEqual(plain.diagnostics)
   })
 
+  it('backs each dot or marker and its label with one invisible box, so hover holds across the gap', async () => {
+    const hit = (kind: string) => new RegExp(`data-mm-kind="${kind}"[^>]*><rect [^>]*fill-opacity="0"/>`, 'g')
+    for (const [source, kinds] of [
+      [cld, ['variable', 'loop']],
+      [sfd, ['flow', 'aux']],
+    ] as const) {
+      const { svg } = await render(source)
+      for (const kind of kinds)
+        expect(svg.match(hit(kind))?.length).toBe(svg.match(new RegExp(`data-mm-kind="${kind}"`, 'g'))?.length)
+    }
+  })
   it('draws a two-variable loop as a circle touching the loop it shares a variable with', async () => {
     const { svg } = await render(cld)
     const arcs = [
@@ -296,7 +307,7 @@ describe('rendering', () => {
   "Tax base" -> "Housing stock" : +
   "Housing stock" -> "Burnout" : +`)
     const variable =
-      /data-mm-id="([^"]+)" data-mm-kind="variable"[^>]*><circle cx="([-\d.]+)" cy="([-\d.]+)"[^>]*\/><text[^>]*text-anchor="(\w+)"[^>]*><tspan x="([-\d.]+)" y="([-\d.]+)">/g
+      /data-mm-id="([^"]+)" data-mm-kind="variable"[^>]*>(?:<rect[^>]*\/>)?<circle cx="([-\d.]+)" cy="([-\d.]+)"[^>]*\/><text[^>]*text-anchor="(\w+)"[^>]*><tspan x="([-\d.]+)" y="([-\d.]+)">/g
     const shift: Record<string, number> = { start: 0, middle: 0.5, end: 1 }
     const gaps = [...svg.matchAll(variable)].map((m) => {
       const [x, y, tx, ty] = [m[2], m[3], m[5], m[6]].map(Number)
