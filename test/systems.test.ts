@@ -241,6 +241,18 @@ describe('rendering', () => {
         expect(svg.match(hit(kind))?.length).toBe(svg.match(new RegExp(`data-mm-kind="${kind}"`, 'g'))?.length)
     }
   })
+
+  it('tags each variable and link with the loops it is on, for the loop hover', async () => {
+    const { svg } = await render(cld)
+    const loopsOf = (id: string) => new RegExp(`data-mm-id="${id}"[^>]*data-mm-loops="([^"]*)"`).exec(svg)?.[1]
+    expect(loopsOf('Adopters')).toBe('R1')
+    expect(loopsOf('Potential')).toBe('B1')
+    expect(loopsOf('Rate')?.split(' ').sort()).toEqual(['B1', 'R1'])
+    expect(loopsOf('WoM-&gt;Rate')).toBe('R1')
+    expect(loopsOf('Rate-&gt;Potential')).toBe('B1')
+    expect(svg).toContain('svg:has([data-mm-kind=loop][data-mm-id="R1"]:hover) [data-mm-loops]:not([data-mm-loops~="R1"])')
+  })
+
   it('draws a two-variable loop as a circle touching the loop it shares a variable with', async () => {
     const { svg } = await render(cld)
     const arcs = [

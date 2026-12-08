@@ -159,12 +159,15 @@ function kindFills({ model, ctx }: { model: SystemsModel; ctx: Context }): Map<s
 }
 
 const KEY_DOT = 7
-/** Pointing at a loop's marker fades every link not on that loop. */
+/**
+ * Pointing at a loop's marker or name fades every variable, link, sign and other marker not on
+ * that loop. Pure CSS, so it works in a standalone SVG as well as in a host app.
+ */
 function loopHoverCss(views: LoopView[]): string {
   return views
     .map(({ loop: { tag } }) => {
       const t = JSON.stringify(tag)
-      return `svg:has([data-mm-kind=loop][data-mm-id=${t}]:hover) [data-mm-loops]:not([data-mm-loops~=${t}]){opacity:.15}`
+      return `svg:has([data-mm-kind=loop][data-mm-id=${t}]:hover) [data-mm-loops]:not([data-mm-loops~=${t}]){opacity:.25}`
     })
     .join('') + '[data-mm-loops]{transition:opacity .15s}'
 }
@@ -244,6 +247,7 @@ function drawNode({
   box,
   fill,
   trend,
+  loops,
   ctx,
 }: {
   node: LayoutNode
@@ -251,13 +255,15 @@ function drawNode({
   box: Box
   fill?: string
   trend?: Trend
+  /** The tags of the loops it's on, space-separated, for the loop hover. */
+  loops: string
   ctx: Context
 }): string {
   const { tokens, text: kit } = ctx
   const y = box.y + box.h / 2
   return h(
     'g',
-    target({ id: node.id, kind: 'variable', tint: tokens.muted }),
+    { ...target({ id: node.id, kind: 'variable', tint: tokens.muted }), 'data-mm-loops': loops },
     hitBox(bounds({ boxes: [dotBox(node), box], points: [] })),
     h('circle', {
       cx: n(node.x),
@@ -549,13 +555,18 @@ function drawDiagram({
   const ids = linkIds(links)
   const fills = kindFills({ model, ctx })
   const loopsOf = (i: number) => views.filter((v) => v.loop.cycle.links.includes(i)).map((v) => v.loop.tag).join(' ')
+  const loopsThrough = (id: string) => views.filter((v) => v.loop.cycle.nodes.includes(id)).map((v) => v.loop.tag).join(' ')
   const look = tokens.look === 'sketch' ? { filter: 'url(#mm-ink)' } : {}
   const nameOf = (id: string) => model.labels[id] ?? id
   const codeOf = (id: string) => (codes ? guideCode(nodes.findIndex((x) => x.id === id)) : nameOf(id))
   const signMarks = edges.map((edge, i) =>
     edge.link.polarity === '?'
       ? ''
-      : drawSign({ polarity: edge.link.polarity, at: signs[i], color: edge.color?.strong ?? tokens.fg, tokens, kit }),
+      : h(
+          'g',
+          { 'data-mm-loops': loopsOf(edge.index) },
+          drawSign({ polarity: edge.link.polarity, at: signs[i], color: edge.color?.strong ?? tokens.fg, tokens, kit }),
+        ),
   )
   const overlay = guides
     ? h(
@@ -585,11 +596,18 @@ function drawDiagram({
           box: labels[i],
           fill: fills.get(`var:${node.id}`),
           trend: model.trends[node.id],
+          loops: loopsThrough(node.id),
           ctx,
         }),
       ),
     ) +
-    h('g', { class: 'loops' }, ...markers.map((m) => drawLoopMark({ badge: m.badge, at: m.at, kit, tokens }))) +
+    h(
+      'g',
+      { class: 'loops' },
+      ...markers.map((m) =>
+        h('g', { 'data-mm-loops': m.badge.tag }, drawLoopMark({ badge: m.badge, at: m.at, kit, tokens })),
+      ),
+    ) +
     h('g', { class: 'signs' }, ...signMarks)
   )
 }
