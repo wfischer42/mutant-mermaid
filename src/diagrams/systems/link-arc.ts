@@ -128,8 +128,20 @@ export function bezierChain({ knots, ctrl }: { knots: Point[]; ctrl: [Point, Poi
 }
 
 /** A Bézier as `count` straight pieces, for exact line maths (the score); other curves as is. */
+// Curves are never changed once made, and the score asks for the same curve's pieces and
+// samples thousands of times, so both are kept per curve object. Callers only read them.
+const piecesOf = new WeakMap<Curve, Curve[]>()
+const samplesOf = new WeakMap<Curve, Map<number, Point[]>>()
+
 export function curvePieces(curve: Curve, count = 16): Curve[] {
   if (!curve.ctrl) return [curve]
+  if (count !== 16) return cutPieces(curve, count)
+  let pieces = piecesOf.get(curve)
+  if (!pieces) piecesOf.set(curve, (pieces = cutPieces(curve, count)))
+  return pieces
+}
+
+function cutPieces(curve: Curve, count: number): Curve[] {
   const points = Array.from({ length: count + 1 }, (_, i) => curvePoint({ curve, t: i / count }))
   return points.slice(1).map((p1, i) => {
     const p0 = points[i]
@@ -252,6 +264,15 @@ export function curveSamples({
   t1: number
   spacing?: number
 }): Point[] {
+  if (t0 !== 0 || t1 !== 1) return sample({ curve, t0, t1, spacing })
+  let bySpacing = samplesOf.get(curve)
+  if (!bySpacing) samplesOf.set(curve, (bySpacing = new Map()))
+  let points = bySpacing.get(spacing)
+  if (!points) bySpacing.set(spacing, (points = sample({ curve, t0, t1, spacing })))
+  return points
+}
+
+function sample({ curve, t0, t1, spacing }: { curve: Curve; t0: number; t1: number; spacing: number }): Point[] {
   const count = Math.max(2, Math.ceil((curve.length * Math.abs(t1 - t0)) / spacing))
   return Array.from({ length: count + 1 }, (_, i) =>
     curvePoint({ curve, t: t0 + ((t1 - t0) * i) / count }),
