@@ -1,0 +1,14 @@
+%% Edges between subgraphs by id, and from a node to a subgraph: arrows meet the panels
+flowchart LR
+  subgraph one [Ingest]
+    a1[Read] --> a2[Clean]
+  end
+  subgraph two [Model]
+    b1[Train] --> b2[Score]
+  end
+  subgraph three [Serve]
+    c1[API]
+  end
+  one --> two
+  two --> three
+  user([User]) --> three

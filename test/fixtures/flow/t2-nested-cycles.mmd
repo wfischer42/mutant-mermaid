@@ -1,0 +1,7 @@
+%% Two loops, one inside the other, back to different nodes: back edges stay apart
+flowchart TB
+  A[Draft] --> B[Review] --> C{Approved?}
+  C -->|changes| A
+  C -->|yes| D[Publish] --> E{Errors?}
+  E -->|yes| B
+  E -->|no| F[Archive]

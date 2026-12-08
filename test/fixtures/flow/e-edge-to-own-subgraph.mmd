@@ -1,0 +1,7 @@
+%% A node linked to the subgraph that holds it: buildEdges drops nested edges, so it can vanish
+flowchart TB
+  subgraph S [Service]
+    a[Worker] --> b[Queue]
+  end
+  a --> S
+  c[Client] --> S

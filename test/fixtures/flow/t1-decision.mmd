@@ -1,0 +1,5 @@
+%% A decision with yes and no branches: edges leave the diamond's points, labels on the branches
+flowchart TB
+  A[Submit form] --> B{Valid?}
+  B -->|yes| C[Save]
+  B -->|no| D[Show errors]

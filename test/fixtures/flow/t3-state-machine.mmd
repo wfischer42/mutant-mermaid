@@ -1,0 +1,10 @@
+%% A connection state machine drawn as a flowchart: labelled edges in both directions between most pairs
+flowchart LR
+  idle([Idle]) -->|connect| conn[Connecting]
+  conn -->|ok| open[Open]
+  conn -->|fail| retry[Backoff]
+  retry -->|timer| conn
+  open -->|drop| retry
+  open -->|close| closing[Closing]
+  closing -->|done| idle
+  retry -->|give up| idle

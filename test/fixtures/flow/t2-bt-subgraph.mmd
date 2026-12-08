@@ -1,0 +1,8 @@
+%% Bottom to top with a subgraph and a back edge: the panel and loop both flip
+flowchart BT
+  A[Sensors] --> B
+  subgraph proc [Processing]
+    B[Filter] --> C[Aggregate]
+  end
+  C --> D[Dashboard]
+  D -.->|recalibrate| A

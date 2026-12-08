@@ -1,0 +1,5 @@
+%% A retry loop back from a decision: the back edge goes round, not through, the chain
+flowchart TB
+  A[Fetch] --> B[Parse] --> C{OK?}
+  C -->|no| A
+  C -->|yes| D[Done]

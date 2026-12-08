@@ -1,0 +1,13 @@
+%% Two side-by-side subgraphs with edges criss-crossing between them in both directions
+flowchart LR
+  subgraph left [Frontend]
+    l1[Router] --> l2[Store] --> l3[View]
+  end
+  subgraph right [Backend]
+    r1[REST] --> r2[Service] --> r3[(DB)]
+  end
+  l1 --> r1
+  l2 --> r2
+  r2 --> l3
+  r1 --> l2
+  l3 --> r3

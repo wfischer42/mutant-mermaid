@@ -1,0 +1,15 @@
+%% A real CI/CD shape: two LR subgraphs, edges between them, dotted feedback to the start
+flowchart LR
+  dev([Developer]) -->|git push| pr[Pull request]
+  subgraph ci [Continuous integration]
+    lint[Lint] --> unit[Unit tests] --> build[[Build image]] --> scan{Vulnerabilities?}
+  end
+  subgraph cd [Delivery]
+    staging[Deploy to staging] --> e2e[E2E tests] --> approve{Manual approval}
+    approve -->|approved| prod[(Production)]
+  end
+  pr --> lint
+  scan -->|none| staging
+  scan -.->|found| fix[Open security issue]
+  approve -.->|rejected| fix
+  fix -.-> dev

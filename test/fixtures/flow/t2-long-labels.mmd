@@ -1,0 +1,5 @@
+%% Long node labels that wrap and long edge labels: wide boxes, labels kept off the nodes
+flowchart TB
+  A[Receive the incoming customer order from the web storefront] -->|after payment authorisation succeeds and fraud checks pass| B[Reserve stock in the nearest warehouse]
+  B -->|stock is not available anywhere in the network| C[Notify the customer and offer a back-order]
+  B -->|reserved| D[Ship]

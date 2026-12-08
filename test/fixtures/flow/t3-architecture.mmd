@@ -1,0 +1,24 @@
+%% A web architecture: nested subgraphs and many edges crossing tier borders
+flowchart TB
+  user((User)) --> cdn[CDN]
+  cdn --> lb[Load balancer]
+  subgraph app [Application tier]
+    lb --> web1[Web 1]
+    lb --> web2[Web 2]
+    web1 & web2 --> api[API gateway]
+    subgraph services [Services]
+      auth[Auth]
+      orders[Orders]
+      search[Search]
+    end
+    api --> auth & orders & search
+  end
+  subgraph data [Data tier]
+    pg[(Postgres)]
+    redis[(Redis)]
+    es[(Elastic)]
+  end
+  auth --> redis
+  orders --> pg
+  search --> es
+  orders --> redis

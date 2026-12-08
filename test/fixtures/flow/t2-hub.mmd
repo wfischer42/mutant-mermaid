@@ -1,0 +1,10 @@
+%% One node with eight edges in and out: ends spread along its sides, none stacked
+flowchart TB
+  a[Auth] --> hub[Event bus]
+  b[Orders] --> hub
+  c[Billing] --> hub
+  d[Search] --> hub
+  hub --> e[Email]
+  hub --> f[SMS]
+  hub --> g[Audit log]
+  hub --> h[Analytics]

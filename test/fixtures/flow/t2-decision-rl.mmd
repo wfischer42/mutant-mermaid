@@ -1,0 +1,7 @@
+%% Decisions right to left: diamond ports follow the reversed direction
+flowchart RL
+  A[Input] --> B{Cached?}
+  B -->|yes| C[Return cached]
+  B -->|no| D[Compute] --> E{Too big?}
+  E -->|yes| F[Stream]
+  E -->|no| C

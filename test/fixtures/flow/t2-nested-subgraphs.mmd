@@ -1,0 +1,14 @@
+%% Subgraphs nested three deep, with edges from the inner box to the outside
+flowchart TB
+  subgraph outer [Region]
+    subgraph mid [Cluster]
+      subgraph inner [Pod]
+        app[App] --> side[Sidecar]
+      end
+      db[(Database)]
+    end
+    lb[Load balancer]
+  end
+  lb --> app
+  app --> db
+  side --> log[Log sink]

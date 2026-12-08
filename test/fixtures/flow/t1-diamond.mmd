@@ -1,0 +1,6 @@
+%% A split and rejoin (A to B and C, both to D): two clean paths, no crossing
+flowchart TB
+  A[Load] --> B[Parse]
+  A --> C[Validate]
+  B --> D[Store]
+  C --> D

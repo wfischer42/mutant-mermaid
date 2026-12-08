@@ -1,0 +1,7 @@
+%% A diamond with four branches: ports.ts has three free points, so the fourth must share one
+flowchart TB
+  A[Ticket] --> B{Priority}
+  B -->|P0| C[Page on-call]
+  B -->|P1| D[Same day]
+  B -->|P2| E[This sprint]
+  B -->|P3| F[Backlog]

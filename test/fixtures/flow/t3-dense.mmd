@@ -1,0 +1,12 @@
+%% Ten nodes and twenty edges with no structure to lean on: crossings are unavoidable, keep them few
+flowchart TB
+  A --> B & C & D
+  B --> E & F
+  C --> E & G
+  D --> F & G
+  E --> H & I
+  F --> H & J
+  G --> I & J
+  H --> J
+  I --> A
+  J --> B

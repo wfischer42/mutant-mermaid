@@ -1,0 +1,7 @@
+%% A subgraph with a chain inside and edges crossing its border on the way in and out
+flowchart TB
+  start([Start]) --> a
+  subgraph work [Work]
+    a[Step 1] --> b[Step 2] --> c[Step 3]
+  end
+  c --> finish([Finish])

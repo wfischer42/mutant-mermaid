@@ -1,0 +1,8 @@
+%% A sealed LR subgraph inside a TB chart: its own direction holds
+flowchart TB
+  A[Trigger] --> S
+  subgraph S [Pipeline]
+    direction LR
+    s1[Lint] --> s2[Test] --> s3[Build]
+  end
+  S --> B[Report]

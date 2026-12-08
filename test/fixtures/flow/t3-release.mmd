@@ -1,0 +1,20 @@
+%% A release process: three subgraphs, back edges into earlier subgraphs from later ones
+flowchart TD
+  idea([Request]) --> spec[Write spec] --> tickets[Tickets]
+  subgraph dev [Development]
+    tickets --> code[Implement] --> pr[Pull request] --> cr{Review}
+    cr -->|changes| code
+  end
+  subgraph qa [Quality]
+    ci[[CI]] --> green{Green?}
+    green -->|no| flaky[Investigate]
+  end
+  cr -->|approved| ci
+  flaky --> code
+  green -->|yes| merge[Merge]
+  subgraph rel [Release]
+    merge --> canary[Canary] --> ok{Errors ok?}
+    ok -->|no| rollback[Roll back]
+  end
+  rollback --> code
+  ok -->|yes| done([Shipped])
