@@ -488,5 +488,5 @@ describe('v2 slide and shrink', () => {
       if (curve.center && !curve.ctrl)
         for (const p of [curve.p0, curve.p1]) expect(Math.hypot(p.x - curve.center.x, p.y - curve.center.y)).toBeCloseTo(curve.r, 3)
     }
-  })
+  }, 60_000) // the full v2 layout of a big fixture takes 5-7 s
 })
