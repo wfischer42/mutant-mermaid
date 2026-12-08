@@ -1,5 +1,6 @@
 import type { Point } from '../../core/geometry.ts'
 import { type Curve, curveHeading, curvePieces, curvePoint, curveSamples } from './link-arc.ts'
+import { insideRow, rowCrossings } from './cld-spots.ts'
 import { wrapAngle } from './vec.ts'
 
 /**
@@ -124,10 +125,45 @@ function lineLine(a: Curve, b: Curve): Point[] {
   return [{ x: a.p0.x + d1.x * t, y: a.p0.y + d1.y * t }]
 }
 
+// A box round each curve, kept per curve object (curves never change once made): a circle's
+// whole box for an arc, the box of its pieces' ends for a Bézier. Nothing outside it is on it.
+type Bounds = { x0: number; y0: number; x1: number; y1: number }
+const boundsOf = new WeakMap<Curve, Bounds>()
+function bounds(curve: Curve): Bounds {
+  let b = boundsOf.get(curve)
+  if (b) return b
+  if (curve.center) {
+    const { x, y } = curve.center
+    b = { x0: x - curve.r, y0: y - curve.r, x1: x + curve.r, y1: y + curve.r }
+  } else {
+    const ps = curve.ctrl ? [curve.p0, ...curvePieces(curve).map((piece) => piece.p1)] : [curve.p0, curve.p1]
+    const xs = ps.map((q) => q.x)
+    const ys = ps.map((q) => q.y)
+    b = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }
+  }
+  boundsOf.set(curve, b)
+  return b
+}
+
+/** Whether `p` is at least `d` (plus a hair, for rounding) from the curve's box, so from the curve. */
+function farFrom({ curve, p, d }: { curve: Curve; p: Point; d: number }): boolean {
+  const b = bounds(curve)
+  const dx = Math.max(b.x0 - p.x, 0, p.x - b.x1)
+  const dy = Math.max(b.y0 - p.y, 0, p.y - b.y1)
+  return dx * dx + dy * dy > (d + 1) * (d + 1)
+}
+
+/** Whether two curves' boxes (grown a pixel, for rounding) are apart, so the curves can't meet. */
+function apart(a: Curve, b: Curve): boolean {
+  const [p, q] = [bounds(a), bounds(b)]
+  return p.x1 + 1 < q.x0 || q.x1 + 1 < p.x0 || p.y1 + 1 < q.y0 || q.y1 + 1 < p.y0
+}
+
 /** Where two curves meet, exactly. Curves on one circle or line are left to `doubledLength`. */
 export function intersections(a: Curve, b: Curve): Point[] {
   // A Bézier meets things where one of its short straight pieces does; a crossing right at a
   // joint between pieces is found by both, so keep one.
+  if (apart(a, b)) return []
   if (a.ctrl || b.ctrl) {
     const found = curvePieces(a).flatMap((pa) => curvePieces(b).flatMap((pb) => intersections(pa, pb)))
     return found.filter((p, i) => found.findIndex((q) => Math.hypot(p.x - q.x, p.y - q.y) < 1) === i)
@@ -170,7 +206,7 @@ function doubledLength(a: Curve, b: Curve): number {
   if (a.ctrl || b.ctrl) {
     const samples = curveSamples({ curve: b, t0: 0, t1: 1, spacing: 4 })
     const away = (p: Point) => [b.p0, b.p1].every((e) => Math.hypot(p.x - e.x, p.y - e.y) > 2 * AT_END)
-    return (samples.filter((p) => away(p) && distanceTo({ curve: a, p }) < SAME).length / samples.length) * b.length
+    return (samples.filter((p) => away(p) && !farFrom({ curve: a, p, d: SAME }) && distanceTo({ curve: a, p }) < SAME).length / samples.length) * b.length
   }
   if (a.center && b.center) {
     if (Math.hypot(a.center.x - b.center.x, a.center.y - b.center.y) > SAME || Math.abs(a.r - b.r) > SAME) return 0
@@ -259,7 +295,10 @@ export function scoreDrawing({
   let through = 0
   for (const link of links)
     for (const node of nodes)
-      if (node.id !== link.from && node.id !== link.to && distanceTo({ curve: link.curve, p: node }) < node.r + THROUGH)
+      if (node.id !== link.from && node.id !== link.to &&
+        !farFrom({ curve: link.curve, p: node, d: node.r + THROUGH }) &&
+        distanceTo({ curve: link.curve, p: node }) < node.r + THROUGH
+      )
         through++
   let doubled = 0
   let crossings = 0
@@ -407,13 +446,16 @@ export function scoreDrawing({
     const xs = shape.map((p) => p.x)
     const ys = shape.map((p) => p.y)
     let room = false
-    for (let x = Math.min(...xs); x <= Math.max(...xs) && !room; x += 8)
-      for (let y = Math.min(...ys); y <= Math.max(...ys) && !room; y += 8) {
+    // Row by row, where the outline's edges cross the row: a point is inside when an odd number
+    // of them lie to its right (the same sum `inside` does, once per row instead of per point).
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+    const rows: number[][] = []
+    for (let y = y0; y <= y1; y += 8) rows.push(rowCrossings({ polygon: shape, y }))
+    for (let x = x0; x <= x1 && !room; x += 8)
+      for (let y = y0, r = 0; y <= y1 && !room; y += 8, r++) {
+        if (!insideRow({ xs: rows[r], x })) continue
         const p = { x, y }
-        room =
-          clearOf(p) &&
-          nodes.every((n) => Math.hypot(n.x - x, n.y - y) >= MARKER + n.r) &&
-          inside({ p, polygon: shape })
+        room = clearOf(p) && nodes.every((n) => Math.hypot(n.x - x, n.y - y) >= MARKER + n.r)
       }
     if (!room) noMarker++
   }

@@ -43,8 +43,27 @@ export interface Marker {
 export function crowding({ box, obstacles }: { box: Box; obstacles: Obstacles }): number {
   let cost = 0
   for (const b of obstacles.boxes) cost += overlap({ a: box, b })
-  for (const p of obstacles.points) if (contains({ box, p })) cost += 60
+  const cells = cellsOf(obstacles.points)
+  for (let i = Math.floor(box.x / CELL); i <= Math.floor((box.x + box.w) / CELL); i++)
+    for (let j = Math.floor(box.y / CELL); j <= Math.floor((box.y + box.h) / CELL); j++)
+      for (const p of cells.get(i * 2097152 + j) ?? []) if (contains({ box, p })) cost += 60
   return cost
+}
+
+// Obstacle points bucketed by CELL-sized squares (both coordinates packed in one number), kept
+// per points array: nothing adds points once a drawing's obstacles are set.
+const CELL = 32
+const cellsByPoints = new WeakMap<Point[], Map<number, Point[]>>()
+function cellsOf(points: Point[]): Map<number, Point[]> {
+  let cells = cellsByPoints.get(points)
+  if (cells) return cells
+  cells = new Map()
+  for (const p of points) {
+    const k = Math.floor(p.x / CELL) * 2097152 + Math.floor(p.y / CELL)
+    cells.get(k)?.push(p) ?? cells.set(k, [p])
+  }
+  cellsByPoints.set(points, cells)
+  return cells
 }
 
 /** The outline of a loop as drawn: its links' full curves, end to end. */
