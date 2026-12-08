@@ -16,6 +16,7 @@ import { CLUSTER_PAD, type Layout, layoutGraph, type PlacedEdge, type Size } fro
 import type { FlowEdge, FlowModel, FlowNode, Head } from './model.ts'
 import { clusterPaint, clusterSwatches, depthOf, nodePaint } from './paint.ts'
 import { curve, endAngle, enter, pointAlong, simplify, trimEnd } from './route.ts'
+import type { FlowGeometry } from './score.ts'
 import { type Box, labelCenter, outline, shapePaths, shapeSize } from './shapes.ts'
 import { straightenEdges } from './straighten.ts'
 
@@ -166,16 +167,20 @@ function edgeIds(edges: FlowEdge[]): Map<FlowEdge, string> {
   return new Map(edges.map((e) => [e, e.id ?? next(`${e.from}->${e.to}`)]))
 }
 
-/** An edge as drawn, and its line as a polyline (sampled along curves) for its label. */
+/**
+ * An edge as drawn, its line as a polyline (sampled along curves) for its label, and its route's
+ * corners from outline to outline (empty for an invisible edge).
+ */
 interface DrawnEdge {
   svg: string
   line: Point[]
+  route: Point[]
 }
 
 function drawEdge({ placed, scene }: { placed: PlacedEdge; scene: Scene }): DrawnEdge {
   const { edge } = placed
   const { tokens } = scene.ctx
-  if (edge.line === 'invisible' || placed.points.length < 2) return { svg: '', line: placed.points }
+  if (edge.line === 'invisible' || placed.points.length < 2) return { svg: '', line: placed.points, route: [] }
   const color = edgeColor({ edge, tokens })
   const width = edge.line === 'thick' ? 2.6 : 1.5
   let points = simplify(placed.points)
@@ -185,6 +190,7 @@ function drawEdge({ placed, scene }: { placed: PlacedEdge; scene: Scene }): Draw
     box: scene.layout.nodes.get(edge.from),
     node: scene.nodes.get(edge.from),
   }).reverse()
+  const route = points
   const end = headMark({ head: edge.head, points, color, width, tokens })
   points = trimEnd({ points, by: end.trim })
   const start = headMark({
@@ -214,7 +220,7 @@ function drawEdge({ placed, scene }: { placed: PlacedEdge; scene: Scene }): Draw
     end.mark,
     start.mark,
   )
-  return { svg, line }
+  return { svg, line, route }
 }
 
 function overlapsAny({
@@ -498,8 +504,17 @@ function drawDividers(scene: Scene): string {
     .join('')
 }
 
-/** Lays out and draws a flow model: clusters under edges under nodes, edge labels on top. */
-export async function renderGraph(model: FlowModel, ctx: Context): Promise<Drawing> {
+/** A flow model measured, laid out and routed, its edge labels placed: all but the painting. */
+interface Placed {
+  scene: Scene
+  measured: Map<string, Measured>
+  edges: PlacedEdge[]
+  drawn: DrawnEdge[]
+  measuredLabels: (Measured | null)[]
+  spots: (Box | null)[]
+}
+
+async function place(model: FlowModel, ctx: Context): Promise<Placed> {
   const { tokens, text: kit } = ctx
   const measured = new Map(model.nodes.map((node) => [node.id, measureNode({ node, model, ctx })]))
   const labels = model.edges.map((edge) => measureLabel({ edge, ctx }))
@@ -521,8 +536,6 @@ export async function renderGraph(model: FlowModel, ctx: Context): Promise<Drawi
     nodes: new Map(model.nodes.map((node) => [node.id, node])),
     edgeIds: edgeIds(model.edges),
   }
-  const title = ctx.options.title ?? ''
-  const top = title ? 44 : 0
   const edges = straightenEdges(layout)
   const drawn = edges.map((placed) => drawEdge({ placed, scene }))
   const measuredLabels = edges.map((placed) => labels[model.edges.indexOf(placed.edge)])
@@ -530,6 +543,43 @@ export async function renderGraph(model: FlowModel, ctx: Context): Promise<Drawi
     slots: measuredLabels.map((m, i) => (m ? { line: drawn[i].line, size: m.size } : null)),
     nodes: [...layout.nodes.values()],
   })
+  return { scene, measured, edges, drawn, measuredLabels, spots }
+}
+
+/** Where a cluster's title is drawn (see `drawClusters`): from a little above its baseline. */
+function titleBox({ box, title, kit }: { box: Box; title: string; kit: TextKit }): Box | null {
+  if (!title) return null
+  return { x: box.x + 16, y: box.y + 14, w: kit.width(title, TITLE), h: TITLE.size + 2 }
+}
+
+/** The geometry a flow model is drawn with, for scoring its layout (see `score.ts`). */
+export async function flowGeometry(model: FlowModel, ctx: Context): Promise<FlowGeometry> {
+  const { scene, edges, drawn, spots } = await place(model, ctx)
+  const { layout } = scene
+  const nodes = model.nodes.flatMap((node) => {
+    const box = layout.nodes.get(node.id)
+    return box ? [{ id: node.id, box, parent: node.parent }] : []
+  })
+  const clusters = model.clusters.flatMap((c) => {
+    const box = layout.clusters.get(c.id)
+    const title = c.region ? '' : c.title
+    return box ? [{ id: c.id, box, parent: c.parent, title: titleBox({ box, title, kit: ctx.text }) }] : []
+  })
+  const routed = edges.flatMap(({ edge }, i) =>
+    drawn[i].route.length < 2
+      ? []
+      : [{ from: edge.from, to: edge.to, route: drawn[i].route, line: drawn[i].line, label: spots[i] }],
+  )
+  return { direction: model.direction, nodes, clusters, edges: routed }
+}
+
+/** Lays out and draws a flow model: clusters under edges under nodes, edge labels on top. */
+export async function renderGraph(model: FlowModel, ctx: Context): Promise<Drawing> {
+  const { tokens, text: kit } = ctx
+  const { scene, measured, edges, drawn, measuredLabels, spots } = await place(model, ctx)
+  const { layout } = scene
+  const title = ctx.options.title ?? ''
+  const top = title ? 44 : 0
   const body = [
     drawClusters(scene),
     drawDividers(scene),
