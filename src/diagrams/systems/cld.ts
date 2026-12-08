@@ -7,6 +7,7 @@ import type { Diagnostic } from '../../core/parse.ts'
 import type { Context, Drawing } from '../../core/types.ts'
 import { toned } from '../../theme/index.ts'
 import { tangles } from './cld-check.ts'
+import { legibility } from './cld-legibility.ts'
 import { formatScore, scoreDrawing } from './cld-score.ts'
 import { layoutV2, planText, shapeName, type V2Layout } from './cld-v2.ts'
 import { buildEdges, type Edge, type LoopView } from './cld-edges.ts'
@@ -564,12 +565,16 @@ export function renderCld(model: SystemsModel, ctx: Context): Drawing {
         loops: views.map((v) => v.loop.cycle.nodes),
       })
     : null
+  // Legibility cues not yet in the score: in the key while they prove themselves.
+  const cues = guides || codes ? legibility({ edges, nodes, views, labels, markers }) : {}
+  const flagged = Object.entries(cues).filter(([k, v]) => v && !/^(worst|most)/.test(k))
   const keyLines = codes
     ? guideKey({
         entries: [
           ...nodes.map((node, i) => `${guideCode(i)}: ${nameOf(node.id)}`),
           ...views.map((v) => `${v.loop.tag}: ${v.loop.name || '(unnamed)'}`),
           ...(score ? [`score ${formatScore(score)}`] : []),
+          ...(flagged.length ? [`cues ${flagged.map(([k, v]) => `${k} ${v}`).join(', ')}`] : []),
         ],
         width: width - margin * 2,
         ctx,
@@ -585,6 +590,7 @@ export function renderCld(model: SystemsModel, ctx: Context): Drawing {
             'g',
             {
               'data-mm-score': score ? JSON.stringify(score.measures) : undefined,
+              'data-mm-legibility': JSON.stringify(cues),
               'data-mm-plan': v2 ? planText({ layout: v2, links, code: codeOf }) : undefined,
             },
             v2

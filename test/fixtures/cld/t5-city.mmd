@@ -1,0 +1,21 @@
+cld "A growing city"
+  Jobs -> Population : +
+  Population -> Housing demand : +
+  Housing demand -> Rents : +
+  Rents -> Population : -
+  Housing demand -> Construction : +
+  Construction -> Housing supply : +
+  Housing supply -> Rents : -
+  Population -> Traffic : +
+  Traffic -> Attractiveness : -
+  Attractiveness -> Population : +
+  Traffic -> Transit investment : +
+  Transit investment -> Traffic : -
+  Population -> Tax revenue : +
+  Tax revenue -> Transit investment : +
+  Tax revenue -> Schools : +
+  Schools -> Attractiveness : +
+  Population -> Businesses : +
+  Businesses -> Jobs : +
+  Rents -> Businesses : -
+  Jobs -> Tax revenue : +

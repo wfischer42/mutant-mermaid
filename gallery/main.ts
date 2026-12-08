@@ -38,7 +38,7 @@ import {
   type ThemeInput,
   type Tokens,
 } from '../src/index.ts'
-import { type Rendered, renderAny } from './engines.ts'
+import { dropQueued, type Rendered, renderAny } from './engines.ts'
 import { wireHooks } from './hooks.ts'
 import { randomCld } from './random-cld.ts'
 
@@ -376,6 +376,7 @@ async function drawCard({
 
 async function renderGallery(main: HTMLElement): Promise<void> {
   const run = ++generation
+  dropQueued()
   const random = state.family === 'random'
   const shown = random
     ? randomExamples()
@@ -410,7 +411,8 @@ async function renderGallery(main: HTMLElement): Promise<void> {
       state.view = 'play'
       update()
     })
-    await drawCard({ card, example, run })
+    // Not awaited: the render workers draw cards in parallel, in page order.
+    drawCard({ card, example, run })
   }
 }
 

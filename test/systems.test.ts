@@ -433,3 +433,57 @@ describe('rendering', () => {
     expect(result.svg).toContain('class="flow"')
   })
 })
+
+describe('Bézier links', () => {
+  it('runs by length, heads where asked, and meets lines where the score expects', async () => {
+    const { bezierCurve, curveHeading, curvePath, curvePoint } = await import('../src/diagrams/systems/link-arc.ts')
+    const { intersections } = await import('../src/diagrams/systems/cld-score.ts')
+    const flat = bezierCurve({ from: { x: 0, y: 0 }, to: { x: 100, y: 0 }, start: 0, end: 0 })
+    expect(flat.length).toBeCloseTo(100, 0)
+    expect(curvePoint({ curve: flat, t: 0.5 }).x).toBeCloseTo(50, 0)
+    const bow = bezierCurve({ from: { x: 0, y: 0 }, to: { x: 100, y: 0 }, start: -Math.PI / 2, end: Math.PI / 2, reach: 0.6 })
+    expect(curveHeading({ curve: bow, t: 0 })).toBeCloseTo(-Math.PI / 2, 2)
+    expect(curveHeading({ curve: bow, t: 1 })).toBeCloseTo(Math.PI / 2, 2)
+    expect(curvePoint({ curve: bow, t: 0.5 }).y).toBeLessThan(-30)
+    expect(curvePath({ curve: bow, t0: 0, t1: 1 })).toMatch(/^M0 0C/)
+    const line = { p0: { x: 50, y: -100 }, p1: { x: 50, y: 100 }, center: null, r: 0, start: 0, sweep: 0, length: 200 }
+    expect(intersections(bow, line)).toHaveLength(1)
+  })
+
+  it('smooths a path through variables with one link in and one out into one spline', async () => {
+    const { smoothPaths } = await import('../src/diagrams/systems/cld-v2.ts')
+    const { curveBetween, curvePoint, curveHeading } = await import('../src/diagrams/systems/link-arc.ts')
+    // A, B, C, D a quarter-turn apart on a circle of radius 100, A and D also linked elsewhere,
+    // so B and C are the path's middle; its ends leave A and reach D heading round the circle.
+    const on = (a: number) => ({ x: Math.cos(a) * 100, y: Math.sin(a) * 100 })
+    const [A, B, C, D] = [0, 1, 2, 3].map((i) => on((i * Math.PI) / 2))
+    const round = (from: typeof A, to: typeof A, i: number) => curveBetween({ from, to, start: ((i + 1) * Math.PI) / 2, end: ((i + 2) * Math.PI) / 2 })
+    const links = [['A', 'B'], ['B', 'C'], ['C', 'D'], ['D', 'A'], ['A', 'D']].map(([from, to]) => ({ from, to, polarity: '+' as const, delay: false, line: 0 }))
+    const curves = new Map([
+      [0, round(A, B, 0)],
+      [1, round(B, C, 1)],
+      [2, round(C, D, 2)],
+      [3, round(D, A, 3)],
+      [4, curveBetween({ from: A, to: D, start: 0, end: 0 })],
+    ])
+    const smooth = smoothPaths({ curves, links })
+    const mid = curvePoint({ curve: smooth.get(1) as never, t: 0.5 })
+    expect(Math.hypot(mid.x, mid.y)).toBeCloseTo(100, -1)
+    // One direction through B: the end of A→B and the start of B→C agree.
+    const into = curveHeading({ curve: smooth.get(0) as never, t: 1 })
+    const outOf = curveHeading({ curve: smooth.get(1) as never, t: 0 })
+    expect(Math.abs(into - outOf)).toBeLessThan(1e-6)
+  })
+})
+
+describe('close links', () => {
+  it('scores links running side by side, not ones far apart', async () => {
+    const { curveBetween } = await import('../src/diagrams/systems/link-arc.ts')
+    const { scoreDrawing } = await import('../src/diagrams/systems/cld-score.ts')
+    const line = (from: string, to: string, y: number) => ({ from, to, curve: curveBetween({ from: { x: 0, y }, to: { x: 200, y }, start: 0, end: 0 }) })
+    const close = (gap: number) =>
+      scoreDrawing({ nodes: [], links: [line('A', 'B', 0), line('C', 'D', gap)], loops: [] }).measures.close
+    expect(close(10)).toBe(1)
+    expect(close(40)).toBe(0)
+  })
+})

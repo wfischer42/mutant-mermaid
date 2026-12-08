@@ -1,0 +1,31 @@
+cld "Pandemic and economy"
+  Infections -> Hospital load : +
+  Hospital load -> Deaths : +
+  Deaths -> Fear : +
+  Fear -> Contacts : -
+  Contacts -> Infections : +
+  Infections -> Immunity : +
+  Immunity -> Infections : -
+  Infections -> Restrictions : +
+  Restrictions -> Contacts : -
+  Restrictions -> Spending : -
+  Fear -> Spending : -
+  Spending -> Jobs : +
+  Jobs -> Income : +
+  Income -> Spending : +
+  Jobs -> Contacts : +
+  Restrictions -> Fatigue : +
+  Fatigue -> Restrictions : -
+  Income -> Relief demand : -
+  Relief demand -> Stimulus : +
+  Stimulus -> Income : +
+  Vaccines -> Immunity : +
+  Hospital load -> Vaccines : +
+  loop B "Fear": Infections, Hospital load, Deaths, Fear, Contacts
+  loop B "Immunity": Infections, Immunity
+  loop B "Lockdown": Infections, Restrictions, Contacts
+  loop B "Fatigue": Restrictions, Fatigue
+  loop R "Spending": Spending, Jobs, Income
+  loop B "Stimulus": Income, Relief demand, Stimulus
+  group "Epidemic": "Fear", "Immunity", "Lockdown"
+  group "Economy": "Spending", "Stimulus"

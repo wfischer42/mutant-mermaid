@@ -1,5 +1,5 @@
 import type { Point } from '../../core/geometry.ts'
-import { type Curve, curveHeading, curvePoint, curveSamples } from './link-arc.ts'
+import { type Curve, curveHeading, curvePieces, curvePoint, curveSamples } from './link-arc.ts'
 import { wrapAngle } from './vec.ts'
 
 /**
@@ -9,7 +9,8 @@ import { wrapAngle } from './vec.ts'
  * - Tier 1, what misleads a reader: links over a dot they don't connect to, doubled lines,
  *   crossings, variables enclosed by a loop they aren't on.
  * - Tier 2, what crowds: variables with no free label slot, loops with no room for a marker,
- *   link ends meeting too tightly at a variable, links too short or too long.
+ *   link ends meeting too tightly at a variable, links too short or too long, links running
+ *   close beside each other.
  * - Tier 3, tie-breakers rounded to 5% steps: area per variable, how far loops are from round.
  */
 
@@ -56,6 +57,12 @@ const LONG = 420
 const SLOT = { w: 110, h: 34, gap: 8 }
 /** Clearance a loop marker needs inside its loop. */
 const MARKER = 38
+/** Two links closer than this, away from any dot, read as one thick line or a tangle. */
+const NEAR = 15
+/** Near a dot links meet anyway: only closeness farther out counts. */
+const CLEAR_OF_ENDS = 30
+/** Running that close for longer than this reads as two lines pressed together. */
+const RUN = 30
 
 function angleOf({ p, c }: { p: Point; c: Point }): number {
   return Math.atan2(p.y - c.y, p.x - c.x)
@@ -119,6 +126,12 @@ function lineLine(a: Curve, b: Curve): Point[] {
 
 /** Where two curves meet, exactly. Curves on one circle or line are left to `doubledLength`. */
 export function intersections(a: Curve, b: Curve): Point[] {
+  // A Bézier meets things where one of its short straight pieces does; a crossing right at a
+  // joint between pieces is found by both, so keep one.
+  if (a.ctrl || b.ctrl) {
+    const found = curvePieces(a).flatMap((pa) => curvePieces(b).flatMap((pb) => intersections(pa, pb)))
+    return found.filter((p, i) => found.findIndex((q) => Math.hypot(p.x - q.x, p.y - q.y) < 1) === i)
+  }
   let points: Point[]
   if (a.center && b.center) points = circleCircle({ c: a.center, r: a.r }, { c: b.center, r: b.r })
   else if (a.center) points = lineCircle(b, { c: a.center, r: a.r })
@@ -129,12 +142,18 @@ export function intersections(a: Curve, b: Curve): Point[] {
 
 /** Heading of a curve where it passes `p`. */
 function headingAt({ curve, p }: { curve: Curve; p: Point }): number {
+  if (curve.ctrl) {
+    const pieces = curvePieces(curve)
+    const d = pieces.map((piece) => distanceTo({ curve: piece, p }))
+    return headingAt({ curve: pieces[d.indexOf(Math.min(...d))], p })
+  }
   if (!curve.center) return curveHeading({ curve, t: 0 })
   return angleOf({ p, c: curve.center }) + (Math.sign(curve.sweep) * Math.PI) / 2
 }
 
 /** Distance from `p` to the nearest point of a curve. */
 export function distanceTo({ curve, p }: { curve: Curve; p: Point }): number {
+  if (curve.ctrl) return Math.min(...curvePieces(curve).map((piece) => distanceTo({ curve: piece, p })))
   const ends = Math.min(Math.hypot(p.x - curve.p0.x, p.y - curve.p0.y), Math.hypot(p.x - curve.p1.x, p.y - curve.p1.y))
   if (curve.center) {
     const a = angleOf({ p, c: curve.center })
@@ -146,6 +165,13 @@ export function distanceTo({ curve, p }: { curve: Curve; p: Point }): number {
 
 /** How long two curves run along one circle (or line) together. */
 function doubledLength(a: Curve, b: Curve): number {
+  // With a Bézier: how much of `b` runs within SAME of `a`, away from the dots at its ends,
+  // where links sharing a variable meet anyway.
+  if (a.ctrl || b.ctrl) {
+    const samples = curveSamples({ curve: b, t0: 0, t1: 1, spacing: 4 })
+    const away = (p: Point) => [b.p0, b.p1].every((e) => Math.hypot(p.x - e.x, p.y - e.y) > 2 * AT_END)
+    return (samples.filter((p) => away(p) && distanceTo({ curve: a, p }) < SAME).length / samples.length) * b.length
+  }
   if (a.center && b.center) {
     if (Math.hypot(a.center.x - b.center.x, a.center.y - b.center.y) > SAME || Math.abs(a.r - b.r) > SAME) return 0
     const samples = curveSamples({ curve: b, t0: 0, t1: 1, spacing: 4 })
@@ -306,10 +332,12 @@ export function scoreDrawing({
         )
           enclosed++
   if (firstOnly) {
-    const zero = { unlabelled: 0, noMarker: 0, tight: 0, lengths: 0, inward: 0, stretch: 0, spread: 0, unround: 0 }
-    return { tiers: [[through, doubled, crossings, enclosed], [0, 0, 0, 0], [0], [0], [0, 0]], measures: { through, doubled, crossings, enclosed, ...zero } }
+    const zero = { unlabelled: 0, noMarker: 0, tight: 0, lengths: 0, close: 0, inward: 0, stretch: 0, spread: 0, unround: 0 }
+    return { tiers: [[through, doubled, crossings, enclosed], [0, 0, 0, 0, 0], [0], [0], [0, 0]], measures: { through, doubled, crossings, enclosed, ...zero } }
   }
-  const all = links.flatMap((l) => curveSamples({ curve: l.curve, t0: 0, t1: 1, spacing: 6 }))
+  const SPACING = 6
+  const sampledLinks = links.map((l) => curveSamples({ curve: l.curve, t0: 0, t1: 1, spacing: SPACING }))
+  const all = sampledLinks.flat()
   // Link samples bucketed by MARKER-sized cells, so a box or spot only checks the cells round it.
   const cells = new Map<number, Point[]>()
   const cellOf = (v: number) => Math.floor(v / MARKER)
@@ -340,6 +368,32 @@ export function scoreDrawing({
       return !blocked({ x: cx - SLOT.w / 2, y: cy - SLOT.h / 2, w: SLOT.w, h: SLOT.h }, node)
     })
     if (!free) unlabelled++
+  }
+  // Pairs of links running side by side: samples of one within NEAR of the other, away from
+  // every end, for longer than RUN. Doubled lines are counted in tier 1; one clover's petals
+  // meet at their hub by design.
+  const owner = new Map<Point, number>()
+  sampledLinks.forEach((ps, i) => ps.forEach((p) => owner.set(p, i)))
+  const ends = links.map((l) => [l.curve.p0, l.curve.p1])
+  const clearOfEnds = (p: Point, i: number) => ends[i].every((e) => Math.hypot(p.x - e.x, p.y - e.y) > CLEAR_OF_ENDS)
+  const runs = new Map<number, number>()
+  sampledLinks.forEach((ps, i) => {
+    for (const p of ps) {
+      if (!clearOfEnds(p, i)) continue
+      const seen = new Set<number>()
+      for (let x = cellOf(p.x) - 1; x <= cellOf(p.x) + 1; x++)
+        for (let y = cellOf(p.y) - 1; y <= cellOf(p.y) + 1; y++)
+          for (const q of cells.get(key(x, y)) ?? []) {
+            const k = owner.get(q) ?? i
+            if (k > i && !seen.has(k) && Math.hypot(q.x - p.x, q.y - p.y) < NEAR && clearOfEnds(p, k)) seen.add(k)
+          }
+      for (const k of seen) runs.set(i * links.length + k, (runs.get(i * links.length + k) ?? 0) + SPACING)
+    }
+  })
+  let close = 0
+  for (const [pair, run] of runs) {
+    const [a, b] = [links[Math.floor(pair / links.length)], links[pair % links.length]]
+    if (run > RUN && !(a.petal && a.petal === b.petal) && doubledLength(a.curve, b.curve) <= DOUBLED) close++
   }
   const clearOf = (p: Point) => {
     for (let i = cellOf(p.x) - 1; i <= cellOf(p.x) + 1; i++)
@@ -403,6 +457,7 @@ export function scoreDrawing({
     noMarker,
     tight,
     lengths,
+    close,
     inward,
     stretch: steps(
       pending.reduce((sum, l) => {
@@ -416,7 +471,7 @@ export function scoreDrawing({
   return {
     tiers: [
       [measures.through, measures.doubled, measures.crossings, measures.enclosed],
-      [measures.unlabelled, measures.noMarker, measures.tight, measures.lengths],
+      [measures.unlabelled, measures.noMarker, measures.tight, measures.lengths, measures.close],
       // Its own tier: going round only decides once labels, markers and link ends are settled.
       [measures.inward],
       // Its own tier, before compactness: variables still to be linked should sit near each other.

@@ -1,0 +1,19 @@
+cld "A lake's food web"
+  Algae -> Zooplankton : +
+  Zooplankton -> Algae : -
+  Zooplankton -> Small fish : +
+  Small fish -> Zooplankton : -
+  Small fish -> Pike : +
+  Pike -> Small fish : -
+  Pike -> Anglers : +
+  Anglers -> Pike : -
+  Nutrients -> Algae : +
+  Algae -> Turbidity : +
+  Turbidity -> Plants : -
+  Plants -> Nutrients : -
+  Plants -> Small fish : +
+  Plants -> Pike : +
+  Algae -> Oxygen : -
+  Oxygen -> Small fish : +
+  Small fish -> Nutrients : +
+  Turbidity -> Pike : -

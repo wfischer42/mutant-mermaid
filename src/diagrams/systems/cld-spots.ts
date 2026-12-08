@@ -173,22 +173,24 @@ export function placeMarkers({
     const boxOf = (p: Point) => ({ x: p.x - size.w / 2, y: p.y - size.above, w: size.w, h: size.h })
     const frame = inflate({ box: bounds({ boxes: [], points: shape.outline }), pad: REACH })
     const middle = centroid(shape.outline)
-    let best = middle
-    let bestCost = Infinity
+    const grid: { p: Point; within: boolean; shared: number }[] = []
     for (let y = frame.y; y <= frame.y + frame.h; y += 9) {
       const own = rowCrossings({ polygon: shape.outline, y })
       const rest = shapes
         .filter((s) => s !== shape)
         .map((s) => rowCrossings({ polygon: s.outline, y }))
-      for (let x = frame.x; x <= frame.x + frame.w; x += 9) {
-        const p = { x, y }
-        const within = insideRow({ xs: own, x })
-        const shared = rest.filter((xs) => insideRow({ xs, x })).length
-        const cost = spotCost({ p, box: boxOf(p), shape, within, shared, middle, obstacles })
-        if (cost < bestCost) {
-          bestCost = cost
-          best = p
-        }
+      for (let x = frame.x; x <= frame.x + frame.w; x += 9)
+        grid.push({ p: { x, y }, within: insideRow({ xs: own, x }), shared: rest.filter((xs) => insideRow({ xs, x })).length })
+    }
+    // Loops covering all of this one (it nests inside them) cost nothing: no spot avoids them.
+    const base = Math.min(...grid.filter((g) => g.within).map((g) => g.shared))
+    let best = middle
+    let bestCost = Infinity
+    for (const { p, within, shared } of grid) {
+      const cost = spotCost({ p, box: boxOf(p), shape, within, shared: Math.max(0, shared - base), middle, obstacles })
+      if (cost < bestCost) {
+        bestCost = cost
+        best = p
       }
     }
     const box = boxOf(best)

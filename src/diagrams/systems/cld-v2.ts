@@ -1,5 +1,5 @@
 import type { Point } from '../../core/geometry.ts'
-import { type Curve, curveBetween, curveHeading, curvePoint } from './link-arc.ts'
+import { bezierChain, bezierThrough, type Curve, curveBetween, curveHeading, curvePoint } from './link-arc.ts'
 import { compareScores, type Score, scoreDrawing } from './cld-score.ts'
 import type { Link, NamedLoop } from './model.ts'
 import { wrapAngle } from './vec.ts'
@@ -39,8 +39,31 @@ const WEDGE_GAP = (8 * Math.PI) / 180
 /** Narrowest and widest half-angle of a teardrop at its hub. */
 const MIN_HALF = (12 * Math.PI) / 180
 const MAX_HALF = (30 * Math.PI) / 180
+/**
+ * Experiment: loops off a crowded hub as eggs, smooth but for a point at the hub, in place of
+ * lenses and pinched teardrops. False brings those back.
+ */
+const EGGS = true
+/** The angle either side of its axis a two-variable loop's egg leaves its hub at. */
+const EGG_HALF = (40 * Math.PI) / 180
+/**
+ * Experiment: a path through variables with one link in and one out is one smooth spline
+ * (`smoothPaths`). False leaves each link the curve its shape gave it.
+ */
+const SMOOTH_PATHS = true
+/** A turn where two links meet at a variable sharper than this is a kink. */
+const KINK = (5 * Math.PI) / 180
+/** Longest stretch of an egg's parameter one cubic follows. */
+const EGG_PIECE = Math.PI / 6
+const scale = (p: Point, k: number): Point => ({ x: p.x * k, y: p.y * k })
 /** How much wider, at the hub, and further out a loop nesting round another one goes. */
-const NEST_GAP = (12 * Math.PI) / 180
+/** How near, against its radius, a circle's center and size may come to another's: see options. */
+const TWIN = 0.2
+/** Least half-length of an egg inside a circle: room for its marker. */
+const LOOP_ROOM = 40
+/** How much a circle may grow, about its hub, to take a smaller loop inside. */
+const ROOMY = 1.4
+const NEST_GAP = (10 * Math.PI) / 180
 const NEST_REACH = 0.5 * LINK
 
 export type Shape =
@@ -49,7 +72,15 @@ export type Shape =
   /** `chord`: a single link between two variables already placed. */
   | { kind: 'arc'; center: Point; r: number; loop: string | null; chord?: boolean }
   | { kind: 'line'; loop: string | null }
-  | { kind: 'teardrop'; hub: string; body: { center: Point; r: number }; half: number; loop: string }
+  | {
+      kind: 'teardrop'
+      hub: string
+      body: { center: Point; r: number }
+      half: number
+      loop: string
+      /** Drawn as an egg: the innermost of its nest's half-length and width, and how far out it is. */
+      egg?: { a: number; b: number; level: number }
+    }
 
 /** Where a variable sits: on which shape, at what angle about its center (degrees, 0 = east). */
 export interface Spot {
@@ -287,7 +318,81 @@ function chainOnCircle({
 }
 
 /** Every way to take one step from `state`, in a fixed order. */
-function options({ state, step, links, loops }: { state: State; step: Step; links: Link[]; loops: NamedLoop[] }): State[] {
+/**
+ * The ways to draw a step, less those whose new circle nearly repeats one already drawn (center
+ * and radius both within TWIN of it): two paths on what reads as one circle run on top of each
+ * other. Kept only when nothing else is left.
+ */
+function options(args: { state: State; step: Step; links: Link[]; loops: NamedLoop[] }): State[] {
+  const circle = (sh: Shape) => (sh.kind === 'teardrop' ? sh.body : sh.kind === 'line' ? null : sh)
+  const apart = (s: State) =>
+    !s.shapes.slice(args.state.shapes.length).some((sh) => {
+      const a = circle(sh)
+      return !!a && args.state.shapes.some((other) => {
+        const b = circle(other)
+        const r = Math.max(a.r, b?.r ?? 0)
+        return !!b && Math.hypot(a.center.x - b.center.x, a.center.y - b.center.y) < TWIN * r && Math.abs(a.r - b.r) < TWIN * r
+      })
+    })
+  const all = [...placements({ ...args, apart }), ...insideCircles(args)]
+  return all.some(apart) ? all.filter(apart) : all
+}
+
+/**
+ * A loop off a hub as an egg inside a bigger loop's circle through that hub, when the two meet
+ * only there: pointing from the hub to the circle's center, its far end a band short of the
+ * far side, so the bigger loop's marker still fits round it.
+ */
+function insideCircles({ state, step, loops }: { state: State; step: Step; loops: NamedLoop[] }): State[] {
+  if (step.kind !== 'ear' || step.from !== step.to || !step.inner.length) return []
+  const hub = state.pos.get(step.from) as Point
+  return state.shapes.flatMap((shape, index) => {
+    if (shape.kind !== 'touch' && shape.kind !== 'seed') return []
+    if (!(state.spots.get(step.from) ?? []).some((spot) => spot.shape === index)) return []
+    const other = loops.find((l) => l.tag === shape.loop)
+    if (!other || other.cycle.links.some((i) => step.links.includes(i)) || other.cycle.nodes.length <= step.inner.length + 1) return []
+    // Its own variables only on this circle, it may also grow about the hub, so both markers fit.
+    const own = other.cycle.nodes.filter((id) => id !== step.from)
+    const alone = own.every((id) => (state.spots.get(id) ?? []).every((spot) => spot.shape === index))
+    return (alone ? [1, ROOMY] : [1]).flatMap((grow) => {
+      const s = clone(state)
+      const scaled = (p: Point): Point => ({ x: hub.x + (p.x - hub.x) * grow, y: hub.y + (p.y - hub.y) * grow })
+      const circle = { ...shape, center: scaled(shape.center), r: shape.r * grow }
+      if (grow !== 1) {
+        s.shapes[index] = circle
+        for (const id of own) s.pos.set(id, scaled(s.pos.get(id) as Point))
+        for (const [link, sh] of s.linkShape)
+          if (sh === index) {
+            const c = s.curves.get(link) as Curve
+            s.curves.set(link, arcCurve({ center: circle.center, r: circle.r, p0: scaled(c.p0), p1: scaled(c.p1), dir: Math.sign(c.sweep) }))
+          }
+      }
+      // Smaller than a free-standing egg may be: its marker only needs to fit.
+      const a = shape.r * 0.8
+      if (a < LOOP_ROOM) return []
+      return [1, -1].map((sense) => {
+        const t = clone(s)
+        egg({ state: t, step, hub, theta: angleAbout(circle.center, hub), sense, half: EGG_HALF, nest: { a, b: a * Math.tan(EGG_HALF), level: 0 }, loop: step.loop?.tag ?? null })
+        return t
+      })
+    })
+  })
+}
+
+function placements({
+  state,
+  step,
+  links,
+  loops,
+  apart,
+}: {
+  state: State
+  step: Step
+  links: Link[]
+  loops: NamedLoop[]
+  /** False for a placement that repeats a circle: a kind of shape that only offers those gives way. */
+  apart: (s: State) => boolean
+}): State[] {
   const out: State[] = []
   const pos = (id: string) => state.pos.get(id) as Point
   const bounds = () => {
@@ -425,37 +530,32 @@ function options({ state, step, links, loops }: { state: State; step: Step; link
         out.push(s)
       }
     }
-    if (out.length) return out
+    if (out.some(apart)) return out
   }
-  // Round a loop grouped with this one, already here and sharing only this hub: same axis, a bit
-  // wider and longer, so the two nest.
-  if (m > 1)
-    for (const other of loops) {
-      if (other === step.loop || !together({ loops, a: loop, b: other.tag }) || !placed.has(other.tag) || other.cycle.links.some((i) => step.links.includes(i))) continue
-      if (other.cycle.nodes.filter((id) => step.loop?.cycle.nodes.includes(id)).length !== 1) continue
-      const vars = other.cycle.nodes.filter((id) => id !== step.from).map(pos)
-      const axis = Math.atan2(
-        vars.reduce((t, p) => t + p.y - hub.y, 0),
-        vars.reduce((t, p) => t + p.x - hub.x, 0),
-      )
-      const heads = links.flatMap((l, i) => {
-        const curve = state.curves.get(i)
-        if (!curve || !other.cycle.links.includes(i)) return []
-        return l.from === step.from ? [curveHeading({ curve, t: 0 })] : l.to === step.from ? [curveHeading({ curve, t: 1 }) + Math.PI] : []
-      })
-      const inner = Math.max(...heads.map((h) => Math.abs(wrapAngle(h - axis))), ...vars.map((p) => Math.abs(wrapAngle(angleAbout(p, hub) - axis))))
-      const half = Math.min(Math.PI / 2 - WEDGE_GAP, inner + NEST_GAP)
-      const far = Math.max(...vars.map((p) => Math.hypot(p.x - hub.x, p.y - hub.y))) + NEST_REACH
-      const need = Math.max(BALLOON_BODY, ((m - 1) * LINK) / (1.2 * Math.PI))
-      for (const bow of [0.6, 0.8])
-        for (const sense of [1, -1]) {
-          const d = Math.max(far / (1 + bow * Math.sin(half)), (need + 1) / (bow * Math.sin(half)))
-          const s = clone(state)
-          balloon({ state: s, step, hub, theta: axis, half, sense, loop: loop ?? '', rho: bow * d * Math.sin(half), d })
-          out.push(s)
-        }
+  // Round every loop grouped with this one, already here and sharing only this hub: an egg on
+  // their axis, wider and longer than all of them, so they nest like eggs in a box.
+  const partners = loops.filter(
+    (other) =>
+      other !== step.loop &&
+      together({ loops, a: loop, b: other.tag }) &&
+      placed.has(other.tag) &&
+      !other.cycle.links.some((i) => step.links.includes(i)) &&
+      other.cycle.nodes.filter((id) => step.loop?.cycle.nodes.includes(id)).length === 1,
+  )
+  // The innermost partner's egg, traced outward a band per level: one family of nested shapes.
+  const eggs = state.shapes.flatMap((sh) =>
+    sh.kind === 'teardrop' && sh.egg && sh.hub === step.from && partners.some((o) => o.tag === sh.loop) ? [sh] : [],
+  )
+  const core = eggs.find((sh) => sh.egg?.level === 0)
+  if (m > 0 && core?.egg) {
+    const level = Math.max(...eggs.map((sh) => sh.egg?.level ?? 0)) + 1
+    for (const sense of [1, -1]) {
+      const s = clone(state)
+      egg({ state: s, step, hub, theta: angleAbout(core.body.center, hub), sense, half: core.half, nest: { ...core.egg, level }, loop })
+      out.push(s)
     }
-  if (out.length) return out
+  }
+  if (out.some(apart)) return out
   // A crowded hub may still have about half a turn free: room for a touching circle there.
   const crowded = through >= 2 || total > 2
   // Grouped loops still to come that share only this hub nest round this one, so it starts narrow.
@@ -469,7 +569,7 @@ function options({ state, step, links, loops }: { state: State; step: Step; link
           out.push(s)
         }
   // Circles where they fit; pinched or lens shapes only where they don't.
-  if (out.length) return out
+  if (out.some(apart)) return out
   if (m > 1 && crowded) {
     for (const [start, width] of freeGaps({ state, hub: step.from, links })) {
       const slice = width / remaining
@@ -491,19 +591,22 @@ function options({ state, step, links, loops }: { state: State; step: Step; link
         for (const sense of [1, -1]) {
           for (const neck of [1, 1.5]) {
             const s = clone(state)
-            teardrop({ state: s, step, hub, theta, half, sense, neck, loop: loop ?? '' })
+            if (EGGS) {
+              egg({ state: s, step, hub, theta, sense, half, stretch: neck, loop })
+            } else teardrop({ state: s, step, hub, theta, half, sense, neck, loop: loop ?? '' })
             out.push(s)
           }
         }
     }
-    if (out.length) return out
+    if (out.some(apart)) return out
   }
   for (const theta of hubDirections({ hub, shapes: shapesThrough.map((i) => state.shapes[i]) }))
     for (const sense of [1, -1])
     // A touching circle's own variables may slide round it together, a quarter-gap either way.
     for (const shift of through < 2 && !(m === 1 && total > 2) ? [0, 0.25, -0.25] : [0]) {
       const s = clone(state)
-      if (m === 1 && (through >= 2 || total > 2)) {
+      if (m === 1 && (through >= 2 || total > 2) && EGGS) egg({ state: s, step, hub, theta, sense, half: EGG_HALF, stretch: nestedRound ? 1.4 : 0.8, loop })
+      else if (m === 1 && (through >= 2 || total > 2)) {
         s.pos.set(step.inner[0], at(hub, LINK, theta))
         step.links.forEach((link) => {
           const l = links[link]
@@ -516,6 +619,139 @@ function options({ state, step, links, loops }: { state: State; step: Step; link
       out.push(s)
     }
   return out
+}
+
+/**
+ * An egg's outline in its own frame, x along the axis from the hub (s = 0) to the far end
+ * (s = π). Its width there, b·sin s·sin(s/2), meets the hub in a point whose sides leave at
+ * atan(b/a) either side of the axis, and y/x = (b/a)·cos(s/2) never exceeds that, so the whole
+ * egg sits inside that wedge.
+ */
+function eggAt({ a, b, s }: { a: number; b: number; s: number }): { x: number; y: number; dx: number; dy: number } {
+  const [c, n, ch, sh] = [Math.cos(s), Math.sin(s), Math.cos(s / 2), Math.sin(s / 2)]
+  return { x: a * (1 - c), y: b * n * sh, dx: a * n, dy: b * (c * sh + 0.5 * n * ch) }
+}
+
+/**
+ * An egg pushed out along its normal by `off`·sin²(s/2): the full band at its far end, tapering to
+ * nothing at the hub (as fast as the egg itself, so its sides leave the hub a little wider).
+ */
+function nestedAt({ a, b, off, s }: { a: number; b: number; off: number; s: number }): { x: number; y: number } {
+  const e = eggAt({ a, b, s: Math.min(TAU - 1e-4, Math.max(1e-4, s)) })
+  const t = Math.hypot(e.dx, e.dy)
+  const w = off * Math.sin(s / 2) ** 2
+  const at = eggAt({ a, b, s })
+  return { x: at.x - (e.dy / t) * w, y: at.y + (e.dx / t) * w }
+}
+
+/** An egg's half-length and width for `m` variables besides its hub. */
+function eggSize({ m, aspect, stretch = 1 }: { m: number; aspect: number; stretch?: number }) {
+  let perimeter = 0
+  for (let i = 1; i <= 96; i++) {
+    const [p, q] = [eggAt({ a: 1, b: aspect, s: (TAU * (i - 1)) / 96 }), eggAt({ a: 1, b: aspect, s: (TAU * i) / 96 })]
+    perimeter += Math.hypot(q.x - p.x, q.y - p.y)
+  }
+  // Links about LINK long, and the egg no shorter than a touching circle's width.
+  const a = Math.max(((m + 1) * LINK * 0.85 * stretch) / perimeter, MIN_R)
+  return { a, b: a * aspect }
+}
+
+/**
+ * A loop off a hub as an egg: a smooth oval along `theta`, its narrow end at the hub, its own
+ * variables spaced evenly round it, each link the cubic Bézier that follows the egg between them.
+ */
+function egg({
+  state,
+  step,
+  hub,
+  theta,
+  sense,
+  half,
+  stretch = 1,
+  nest,
+  loop,
+}: {
+  state: State
+  step: Extract<Step, { kind: 'ear' }>
+  hub: Point
+  theta: number
+  sense: number
+  /** The angle either side of `theta` its sides leave the hub at; the egg stays within it. */
+  half: number
+  /** Scales its length, so its links run longer. */
+  stretch?: number
+  /** Nested round others: the innermost egg's size, traced out this many bands (see nestedAt). */
+  nest?: { a: number; b: number; level: number }
+  loop: string | null
+}): void {
+  const m = step.inner.length
+  const { a, b } = nest ?? eggSize({ m, aspect: Math.tan(half), stretch })
+  const off = (nest?.level ?? 0) * NEST_REACH
+  const at = (s: number) => (off ? nestedAt({ a, b, off, s }) : eggAt({ a, b, s }))
+  // Its direction of travel, numerically, so nested outlines need no formula of their own.
+  const slope = (s: number) => {
+    const [p, q] = [at(s - 1e-4), at(s + 1e-4)]
+    return { dx: (q.x - p.x) / 2e-4, dy: (q.y - p.y) / 2e-4 }
+  }
+  const steps = 96
+  const lengths = [0]
+  for (let i = 1; i <= steps; i++) {
+    const [p, q] = [at((TAU * (i - 1)) / steps), at((TAU * i) / steps)]
+    lengths.push(lengths[i - 1] + Math.hypot(q.x - p.x, q.y - p.y))
+  }
+  const u = { x: Math.cos(theta), y: Math.sin(theta) }
+  const v = { x: -u.y * sense, y: u.x * sense }
+  const world = (p: { x: number; y: number }): Point => ({ x: hub.x + p.x * u.x + p.y * v.x, y: hub.y + p.x * u.y + p.y * v.y })
+  // The parameter at each variable: evenly round by arc length, the hub at 0.
+  const total = lengths[steps]
+  const params = [0, ...step.inner.map((_, j) => {
+    const want = (total * (j + 1)) / (m + 1)
+    const i = lengths.findIndex((l) => l >= want)
+    return (TAU * (i - 1 + (want - lengths[i - 1]) / (lengths[i] - lengths[i - 1] || 1))) / steps
+  }), TAU]
+  step.inner.forEach((id, j) => state.pos.set(id, world(at(params[j + 1]))))
+  const tip = at(Math.PI).x
+  const center = world({ x: tip / 2, y: 0 })
+  const r = Math.max(...Array.from({ length: 32 }, (_, i) => at((Math.PI * (i + 0.5)) / 32).y))
+  const corner = at(1e-3)
+  // Shown as a teardrop on its hub, with the room it takes there for later loops to keep off.
+  const shape =
+    state.shapes.push({
+      kind: 'teardrop',
+      hub: step.from,
+      body: { center, r },
+      half: Math.atan2(corner.y, corner.x),
+      loop: loop ?? '',
+      egg: { a, b, level: nest?.level ?? 0 },
+    }) - 1
+  const dir = (e: { dx: number; dy: number }) => ({ x: e.dx * u.x + e.dy * v.x, y: e.dx * u.y + e.dy * v.y })
+  const unit = (p: { x: number; y: number }) => ({ dx: p.x / Math.hypot(p.x, p.y), dy: p.y / Math.hypot(p.x, p.y) })
+  step.links.forEach((link, i) => {
+    // The egg between two variables as short cubics, each Hermite-fitted to the egg over at most
+    // EGG_PIECE of its parameter, so the link bends as gradually as the egg does.
+    const [from, to] = [params[i], params[i + 1]]
+    const count = Math.max(1, Math.ceil((to - from) / EGG_PIECE))
+    const cuts = Array.from({ length: count + 1 }, (_, j) => from + ((to - from) * j) / count)
+    const knots = cuts.map((c) => world(at(c)))
+    const ctrl = cuts.slice(1).map((s1, j): [Point, Point] => {
+      const s0 = cuts[j]
+      const [p0, p1] = [knots[j], knots[j + 1]]
+      // Handles as for a circle arc of that turn; at the hub, where the egg stops, along its
+      // point's sides, a third of the chord long.
+      const k = (4 / 3) * Math.tan((s1 - s0) / 4)
+      const third = Math.hypot(p1.x - p0.x, p1.y - p0.y) / 3
+      const d0 = s0 === 0 ? scale(dir(unit(at(1e-3))), third) : scale(dir(slope(s0)), k)
+      const d1 = s1 === TAU ? scale(dir(unit(at(TAU - 1e-3))), -third) : scale(dir(slope(s1)), k)
+      return [
+        { x: p0.x + d0.x, y: p0.y + d0.y },
+        { x: p1.x - d1.x, y: p1.y - d1.y },
+      ]
+    })
+    state.curves.set(link, bezierChain({ knots, ctrl }))
+    state.linkShape.set(link, shape)
+  })
+  for (const id of step.inner) note({ state, id, spot: { shape, angle: deg(angleAbout(state.pos.get(id) as Point, center)) } })
+  note({ state, id: step.from, spot: { shape, angle: null } })
 }
 
 /** A loop as a circle touching its hub, its center `theta` from it, its variables evenly round. */
@@ -884,6 +1120,13 @@ export function layoutV2({
     const other = search({ steps: byShare, links, loops, radius })
     if (compareScores(other.score as Score, best.score as Score) < 0) best = other
   }
+  if (SMOOTH_PATHS) {
+    // Kept unless it makes the drawing worse where it misleads (tier 1).
+    const smooth = { ...best, curves: smoothPaths({ curves: best.curves, links }) }
+    smooth.score = scoreState({ state: smooth, links, loops, radius })
+    const first = (x: Score) => ({ ...x, tiers: [x.tiers[0]] })
+    if (compareScores(first(smooth.score), first(best.score as Score)) <= 0) best = smooth
+  }
   return {
     positions: best.pos,
     curves: best.curves,
@@ -892,6 +1135,80 @@ export function layoutV2({
     spots: best.spots,
     score: best.score as Score,
   }
+}
+
+/**
+ * Paths through variables with one link in and one out, each that kinks at one of them redrawn
+ * as one smooth curve: a
+ * cubic spline through its variables whose bending changes continuously (C2), leaving and
+ * reaching the variables at its ends the way their links did. Variables where links meet or part
+ * keep their corners.
+ */
+export function smoothPaths({ curves, links }: { curves: Map<number, Curve>; links: Link[] }): Map<number, Curve> {
+  const drawn = [...curves.keys()].filter((i) => links[i].from !== links[i].to)
+  const ins = (id: string) => drawn.filter((i) => links[i].to === id)
+  const outs = (id: string) => drawn.filter((i) => links[i].from === id)
+  const middle = (id: string) => ins(id).length === 1 && outs(id).length === 1
+  const out = new Map(curves)
+  for (const first of drawn) {
+    if (middle(links[first].from)) continue
+    const chain = [first]
+    while (middle(links[chain[chain.length - 1]].to) && chain.length < drawn.length) chain.push(outs(links[chain[chain.length - 1]].to)[0])
+    if (chain.length < 2) continue
+    // Already smooth through every middle variable (on one circle or egg, say): left as drawn.
+    const kink = (i: number) =>
+      Math.abs(wrapAngle(curveHeading({ curve: curves.get(chain[i]) as Curve, t: 1 }) - curveHeading({ curve: curves.get(chain[i + 1]) as Curve, t: 0 })))
+    if (chain.slice(1).every((_, i) => kink(i) < KINK)) continue
+    const points = [curves.get(chain[0])?.p0 as Point, ...chain.map((i) => curves.get(i)?.p1 as Point)]
+    const unit = (a: number) => ({ x: Math.cos(a), y: Math.sin(a) })
+    const ends = [unit(curveHeading({ curve: curves.get(chain[0]) as Curve, t: 0 })), unit(curveHeading({ curve: curves.get(chain[chain.length - 1]) as Curve, t: 1 }))]
+    const slopes = splineSlopes({ points, start: ends[0], end: ends[1] })
+    chain.forEach((link, i) => {
+      const [p0, p1] = [points[i], points[i + 1]]
+      const h = Math.hypot(p1.x - p0.x, p1.y - p0.y) / 3
+      out.set(link, bezierThrough({ from: p0, to: p1, ctrl: [{ x: p0.x + slopes[i].x * h, y: p0.y + slopes[i].y * h }, { x: p1.x - slopes[i + 1].x * h, y: p1.y - slopes[i + 1].y * h }] }))
+    })
+  }
+  return out
+}
+
+/**
+ * Directions at each point of a C2 cubic spline through `points`, by chord length, with unit
+ * directions `start` and `end` at its ends: the tridiagonal system each inner point's matching
+ * curvature sets, solved by the Thomas algorithm.
+ */
+function splineSlopes({ points, start, end }: { points: Point[]; start: Point; end: Point }): Point[] {
+  const n = points.length - 1
+  const h = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y) || 1)
+  const solve = (axis: 'x' | 'y') => {
+    const m = new Array(n + 1).fill(0)
+    m[0] = start[axis]
+    m[n] = end[axis]
+    if (n < 2) return m
+    // Rows i = 1 .. n-1: h[i]·m[i-1] + 2(h[i-1]+h[i])·m[i] + h[i-1]·m[i+1] = rhs.
+    const a: number[] = []
+    const b: number[] = []
+    const c: number[] = []
+    const d: number[] = []
+    for (let i = 1; i < n; i++) {
+      const q = points
+      a.push(h[i])
+      b.push(2 * (h[i - 1] + h[i]))
+      c.push(h[i - 1])
+      d.push(3 * ((h[i - 1] / h[i]) * (q[i + 1][axis] - q[i][axis]) + (h[i] / h[i - 1]) * (q[i][axis] - q[i - 1][axis])))
+    }
+    d[0] -= a[0] * m[0]
+    d[d.length - 1] -= c[c.length - 1] * m[n]
+    for (let i = 1; i < d.length; i++) {
+      const w = a[i] / b[i - 1]
+      b[i] -= w * c[i - 1]
+      d[i] -= w * d[i - 1]
+    }
+    for (let i = d.length - 1; i >= 0; i--) m[i + 1] = (d[i] - (i < d.length - 1 ? c[i] * m[i + 2] : 0)) / b[i]
+    return m
+  }
+  const [xs, ys] = [solve('x'), solve('y')]
+  return xs.map((x, i) => ({ x, y: ys[i] }))
 }
 
 /** Whether loops tagged `a` and `b` are both in one `group` the diagram declares. */
