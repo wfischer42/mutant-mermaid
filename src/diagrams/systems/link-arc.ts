@@ -243,10 +243,6 @@ export function curvePath({ curve, t0, t1 }: { curve: Curve; t0: number; t1: num
   return `${move}A${n(curve.r)} ${n(curve.r)} 0 ${large} ${clockwise} ${n(b.x)} ${n(b.y)}`
 }
 
-export function curveLength(curve: Curve): number {
-  return curve.length
-}
-
 /** The step in t that covers `distance` along the curve. */
 export function curveStep({ curve, distance }: { curve: Curve; distance: number }): number {
   return distance / Math.max(1e-6, curve.length)
