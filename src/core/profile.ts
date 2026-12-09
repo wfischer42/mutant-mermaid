@@ -1,7 +1,7 @@
 /**
  * Named timing spans for finding where render time goes. Wrap a costly phase in `span()`; it costs
  * one null check unless `profiling()` is collecting, so spans can stay in shipped code. Nested
- * spans count their own time and their children's, so `layout` includes `untangle`.
+ * spans count their own time and their children's, so `draw` includes `cld:layout`.
  */
 
 let totals: Record<string, number> | null = null

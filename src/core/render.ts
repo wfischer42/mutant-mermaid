@@ -47,8 +47,6 @@ export interface RenderOptions {
   guides?: boolean
   /** Swap long labels for short codes and a key, where a diagram type supports it (causal loops). */
   codes?: boolean
-  /** A layout engine to use where a diagram type has more than one (causal loops: `v2`). */
-  layout?: string
 }
 
 export function formatDiagnostics(diagnostics: Diagnostic[]): string {
@@ -137,7 +135,6 @@ function contextFor({
     options: {
       ...(options.guides ? { guides: 'on' } : {}),
       ...(options.codes ? { codes: 'on' } : {}),
-      ...(options.layout ? { layout: options.layout } : {}),
       ...values,
     },
   }

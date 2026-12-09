@@ -81,7 +81,7 @@ const FAMILIES: Record<string, { title: string; lede: string }> = {
   },
   layout: {
     title: 'Layout cases',
-    lede: 'Causal loop layout test cases, simplest first: t0 one loop, t1 two loops, t2 three or more, e edge cases. Turn on ◎ circles and A codes to read the geometry and its score, and v2 for the new layout: hover a circle for its loop, center, radius and the angle of each variable on it.',
+    lede: 'Causal loop layout test cases, simplest first: t0 one loop, t1 two loops, t2 three or more, e edge cases. Turn on ◎ circles and A codes to read the geometry and its score: hover a circle for its loop, center, radius and the angle of each variable on it.',
   },
   mermaid: {
     title: 'Mermaid, themed',
@@ -128,8 +128,6 @@ interface State {
   guides: boolean
   /** Short codes for long labels, with a key. */
   codes: boolean
-  /** Lay causal loops out with layout v2. */
-  v2: boolean
   /** The Random page: variables per diagram, cross-links, how many diagrams, first seed. */
   random: { nodes: number; extra: number; count: number; seed: number }
   compare: Set<string>
@@ -166,7 +164,6 @@ function readState(): State {
     headingFont: asFont(params.get('heading') ?? saved.headingFont ?? ''),
     guides: params.get('guides') === 'true',
     codes: params.get('codes') === 'true',
-    v2: params.get('v2') === 'true',
     random: {
       nodes: Number(params.get('nodes') ?? 8),
       extra: Number(params.get('extra') ?? 1),
@@ -190,7 +187,6 @@ function save(): void {
   if (state.look) params.set('look', state.look)
   if (state.guides) params.set('guides', 'true')
   if (state.codes) params.set('codes', 'true')
-  if (state.v2) params.set('v2', 'true')
   if (state.family === 'random')
     for (const [key, value] of Object.entries(state.random)) params.set(key, String(value))
   if (state.font) params.set('font', state.font)
@@ -295,7 +291,7 @@ function pinSticky(root: ParentNode): void {
 }
 
 function options() {
-  return { theme: theme(), dark: state.dark, look: state.look || undefined, guides: true, codes: state.codes, layout: state.v2 ? 'v2' : undefined }
+  return { theme: theme(), dark: state.dark, look: state.look || undefined, guides: true, codes: state.codes }
 }
 
 function familyLink({
@@ -580,15 +576,6 @@ function setupControls(): void {
     codes.onclick = () => {
       state.codes = !state.codes
       codes.classList.toggle('on', state.codes)
-      update()
-    }
-  }
-  const v2 = document.querySelector<HTMLButtonElement>('#v2')
-  if (v2) {
-    v2.classList.toggle('on', state.v2)
-    v2.onclick = () => {
-      state.v2 = !state.v2
-      v2.classList.toggle('on', state.v2)
       update()
     }
   }

@@ -1,6 +1,6 @@
 /**
- * Scores causal loop layouts so engines and changes can be compared: the layout cases in
- * test/fixtures/cld, then random diagrams. `pnpm cld:sweep [--layout v2] [--random 60]`.
+ * Scores causal loop layouts so changes can be compared: the layout cases in test/fixtures/cld,
+ * then random diagrams. `pnpm cld:sweep [--random 60]`.
  * Prints each case's score tiers (see src/diagrams/systems/cld-score.ts) and per-tier totals.
  */
 import { readdirSync, readFileSync } from 'node:fs'
@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util'
 import { randomCld } from '../gallery/random-cld.ts'
 import { render } from '../src/index.ts'
 
-const { values } = parseArgs({ options: { layout: { type: 'string' }, random: { type: 'string', default: '60' } } })
+const { values } = parseArgs({ options: { random: { type: 'string', default: '60' } } })
 const dir = join(import.meta.dirname, '../test/fixtures/cld')
 const cases = readdirSync(dir)
   .filter((f) => f.endsWith('.mmd'))
@@ -29,8 +29,7 @@ const TIERS = [
 ]
 const totals: Measures = {}
 for (const { name, source } of cases) {
-  const head = values.layout ? `---\nlayout: ${values.layout}\n---\n` : ''
-  const { svg } = await render(head + source, { guides: true })
+  const { svg } = await render(source, { guides: true })
   const raw = /data-mm-score="([^"]*)"/.exec(svg)?.[1]
   if (!raw) {
     console.log(name.padEnd(24), 'no score')

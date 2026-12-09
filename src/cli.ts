@@ -118,12 +118,12 @@ async function write({
 
 process.exitCode = await main()
 
-/** The layout plan a v2 causal loop render carries with its guides, or a note when there's none. */
+/** The layout plan a causal loop render carries with its guides, or a note when there's none. */
 function planOf(svg: string): string {
   const raw = /data-mm-plan="([^"]*)"/.exec(svg)?.[1]
   const score = /data-mm-score="([^"]*)"/.exec(svg)?.[1]
   const unescape = (t: string) =>
     t.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
-  if (!raw) return 'No layout plan: --plan needs a causal loop diagram with layout: v2.'
+  if (!raw) return 'No layout plan: --plan needs a causal loop diagram.'
   return `${unescape(raw)}${score ? `\nscore ${unescape(score)}` : ''}`
 }

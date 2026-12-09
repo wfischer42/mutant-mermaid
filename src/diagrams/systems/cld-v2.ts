@@ -5,7 +5,7 @@ import type { Link, NamedLoop } from './model.ts'
 import { wrapAngle } from './vec.ts'
 
 /**
- * Causal loop layout v2 (`layout: v2`), see .claude/designs/cld-layout-v2.md. The drawing grows
+ * Causal loop layout. The drawing grows
  * from the largest loop one ear at a time: a path whose two ends are already placed, drawn as one
  * arc with its new variables spaced evenly along it. A loop meeting the drawing at one variable
  * gets a circle touching there, or a teardrop when that variable already has two circles through
@@ -1107,7 +1107,7 @@ function scoreState({
   return scoreDrawing({ nodes, links: drawnLinks, loops: closed, firstOnly, pending, sprawl })
 }
 
-/** Lays out a causal loop diagram the v2 way; deterministic for a given model. */
+/** Lays out a causal loop diagram; deterministic for a given model. */
 export function layoutV2({
   variables,
   links,
