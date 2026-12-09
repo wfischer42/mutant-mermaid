@@ -4,3 +4,4 @@ gallery/dist
 out
 .framed
 profiles/
+.bench/

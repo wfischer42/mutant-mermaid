@@ -96,8 +96,21 @@ Hosts render on their own thread, so a slow layout stalls them. Keep every examp
 - `span(name, fn)` from `core/profile.ts` times a phase by name. It costs one null check unless
   `profiling()` is collecting, so spans can stay in shipped code. Wrap each costly phase of a new
   layout in one, named `<type>:<phase>`.
-- An optimization should not change the output. Before you start, render every example to SVG,
-  then diff the SVGs when you're done. Changing a layout to make it faster is a separate decision.
+- An optimization should not change the output. Changing a layout to make it faster is a separate
+  decision.
+
+To hill-climb layout speed, `pnpm bench --cld` times a fixed set: `test/fixtures/cld` plus seeded
+random diagrams of 6 to 20 variables. The loop:
+
+1. `pnpm bench --cld --save` on unchanged code writes the baseline to `.bench/cld.json` (gitignored):
+   each case's median and SVG hash, and the total.
+2. Profile, then make one change.
+3. `pnpm bench --cld --compare` prints the % change per case and in total. Changes within the
+   noise show as `~`: 1% for the total and 10% per case (`--noise-total`, `--noise-case`), or the
+   spread between runs if wider. It exits 1 if any SVG differs from
+   the baseline; `--allow-changes` skips that check.
+4. Keep the change if the total improved and the output is the same, then `--save` again;
+   otherwise revert it.
 
 ## Code conventions (enforced by hooks)
 
