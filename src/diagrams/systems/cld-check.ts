@@ -1,7 +1,6 @@
 import type { Point } from '../../core/geometry.ts'
 import type { Diagnostic } from '../../core/parse.ts'
-import type { Edge } from './cld-edges.ts'
-import type { LayoutNode } from './cld-layout.ts'
+import type { Edge, LayoutNode } from './cld-edges.ts'
 
 /** Crossings a reader shrugs off; from the readability sweep, clean drawings had at most one. */
 const CROSSINGS_OK = 2

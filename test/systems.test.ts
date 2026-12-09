@@ -222,6 +222,14 @@ describe('rendering', () => {
     expect(a.svg.match(/stroke-dasharray="0 6"/g)).toHaveLength(1)
   })
 
+  it('ignores a leftover layout: v2 line in the frontmatter', async () => {
+    const legacy = await render(`---\nlayout: v2\n---\n${cld}`)
+    const plain = await render(cld)
+    const unseeded = (svg: string) => svg.replace(/ seed="\d+"/g, '')
+    expect(unseeded(legacy.svg)).toBe(unseeded(plain.svg))
+    expect(legacy.diagnostics).toEqual(plain.diagnostics)
+  })
+
   it('draws a two-variable loop as a circle touching the loop it shares a variable with', async () => {
     const { svg } = await render(cld)
     const arcs = [
@@ -239,29 +247,6 @@ describe('rendering', () => {
     const [one, two] = loops
     const apart = Math.hypot(one.center.x - two.center.x, one.center.y - two.center.y)
     expect(apart).toBeCloseTo(one.r + two.r, 0)
-  })
-
-  it('draws a loop that shares one link with a primary circle as its mirror image', async () => {
-    const tragedy = [
-      'cld "Commons"',
-      "  A -> AG : +",
-      "  AG -> A : +",
-      "  B -> BG : +",
-      "  BG -> B : +",
-      '  A -> Total : +',
-      '  B -> Total : +',
-      '  Total -> Res : -',
-      '  Res -> AG : +',
-      '  Res -> BG : +',
-    ].join('\n')
-    const { svg } = await render(tragedy)
-    const radius = new Map(
-      [...svg.matchAll(/data-mm-id="([^"]+)" data-mm-kind="link"[^>]*><path d="M\S+ \S+A(\S+) /g)].map(
-        ([, id, r]) => [id.replace('-&gt;', '->'), r],
-      ),
-    )
-    const both = ['A->Total', 'Total->Res', 'Res->AG', 'B->Total', 'Res->BG']
-    expect(new Set(both.map((id) => radius.get(id))).size).toBe(1)
   })
 
   it('fans loops that share only a hub out round it as petals, none thrown far off', async () => {
@@ -284,29 +269,7 @@ describe('rendering', () => {
     expect(Math.max(w, h)).toBeLessThan(800)
   })
 
-  it('rounds a loop whose variables nearly lie on a circle onto one', async () => {
-    const source = readFileSync('examples/systems/cld-city.mmd', 'utf8')
-    const { svg } = await render(source)
-    const dot = (id: string) => {
-      const m = new RegExp(`data-mm-id="${id}"[^>]*><circle cx="([-\\d.]+)" cy="([-\\d.]+)"`).exec(svg)
-      return { x: Number(m?.[1]), y: Number(m?.[2]) }
-    }
-    const [a, b, c] = ['Housing demand', 'House prices', 'Construction'].map(dot)
-    const d1 = a.x * a.x + a.y * a.y
-    const d2 = b.x * b.x + b.y * b.y
-    const d3 = c.x * c.x + c.y * c.y
-    const det = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y))
-    const center = {
-      x: (d1 * (b.y - c.y) + d2 * (c.y - a.y) + d3 * (a.y - b.y)) / det,
-      y: (d1 * (c.x - b.x) + d2 * (a.x - c.x) + d3 * (b.x - a.x)) / det,
-    }
-    const r = Math.hypot(a.x - center.x, a.y - center.y)
-    const ids = ['Housing demand-&gt;House prices', 'House prices-&gt;Construction', 'Construction-&gt;Housing demand']
-    const radii = ids.map((id) => Number(new RegExp(`data-mm-id="${id}"[^>]*><path d="M[-\\d. ]+A([\\d.]+)`).exec(svg)?.[1]))
-    for (const rx of radii) expect(Math.abs(rx - r)).toBeLessThan(2)
-  })
-
-  it('warns when the drawing comes out tangled, naming the link and what it runs through', async () => {
+  it('draws a crossing-prone diagram with no link running through a variable', async () => {
     const tangled = await render(`cld
   "Demand" -> "Prices" : +
   "Prices" -> "Pollution" : -
@@ -316,9 +279,7 @@ describe('rendering', () => {
   "Investment" -> "Demand" : +
   "Prices" -> "Investment" : -
   "Pollution" -> "Investment" : -`)
-    expect(tangled.diagnostics.map((d) => d.message).join()).toContain(
-      'Pollution → Investment runs through "Prices"',
-    )
+    expect(tangled.diagnostics.map((d) => d.message).join()).not.toContain('runs through')
     const clean = await render(cld)
     expect(clean.diagnostics.filter((d) => d.message.includes('tangled'))).toEqual([])
   })
@@ -347,29 +308,6 @@ describe('rendering', () => {
     })
     expect(gaps).toHaveLength(6)
     expect(Math.max(...gaps)).toBeLessThan(36)
-  })
-
-  it('nests two loops that share a path through one variable like a yin-yang', async () => {
-    const { svg } = await render(`cld
-  Power -> Enclosure : +
-  Enclosure -> Commons : -
-  Commons -> Counter : +
-  Counter -> Power : -
-  Commons -> Access : +
-  Access -> Power : -`)
-    const dot = (id: string) => {
-      const m = new RegExp(`data-mm-id="${id}"[^>]*><circle cx="([-\\d.]+)" cy="([-\\d.]+)"`).exec(svg)
-      return { x: Number(m?.[1]), y: Number(m?.[2]) }
-    }
-    const [power, middle, commons, counter, access] = ['Power', 'Enclosure', 'Commons', 'Counter', 'Access'].map(dot)
-    const center = { x: (power.x + commons.x) / 2, y: (power.y + commons.y) / 2 }
-    const r = Math.hypot(power.x - center.x, power.y - center.y)
-    expect(Math.hypot(middle.x - center.x, middle.y - center.y)).toBeLessThan(1)
-    for (const p of [counter, access]) expect(Math.abs(Math.hypot(p.x - center.x, p.y - center.y) - r)).toBeLessThan(1)
-    const radius = (id: string) =>
-      Number(new RegExp(`data-mm-id="${id}"[^>]*><path d="M[-\\d. ]+A([\\d.]+)`).exec(svg)?.[1])
-    expect(Math.abs(radius('Power-&gt;Enclosure') - r / 2)).toBeLessThan(r * 0.15)
-    expect(Math.abs(radius('Enclosure-&gt;Commons') - r / 2)).toBeLessThan(r * 0.15)
   })
 
   it('fills kinds with a legend, and sketches trends on variables and every loop', async () => {

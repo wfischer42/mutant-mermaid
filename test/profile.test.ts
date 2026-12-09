@@ -26,7 +26,7 @@ describe('profiling', () => {
     const source = readFileSync('examples/systems/cld-fixes-that-fail.mmd', 'utf8')
     const { totals } = await profiling(() => render(source))
     expect(Object.keys(totals)).toEqual(
-      expect.arrayContaining(['parse', 'draw', 'cld:layout', 'cld:untangle', 'cld:place']),
+      expect.arrayContaining(['parse', 'draw', 'cld:layout', 'cld:place']),
     )
   })
 })

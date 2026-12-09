@@ -8,10 +8,9 @@ import type { Context, Drawing } from '../../core/types.ts'
 import { toned } from '../../theme/index.ts'
 import { tangles } from './cld-check.ts'
 import { legibility } from './cld-legibility.ts'
-import { formatScore, scoreDrawing } from './cld-score.ts'
+import { formatScore } from './cld-score.ts'
 import { layoutV2, planText, shapeName, type V2Layout } from './cld-v2.ts'
-import { buildEdges, type Edge, type LoopView } from './cld-edges.ts'
-import { dotBox, type LayoutNode, layoutCld, type Ring } from './cld-layout.ts'
+import { buildEdges, dotBox, type Edge, type LayoutNode, type LoopView } from './cld-edges.ts'
 import { crowding, type Obstacles, placeLabels, placeMarkers, placeSigns } from './cld-spots.ts'
 import { chooseLoops, findCycles } from './cycles.ts'
 import { curveHeading, curvePath, curvePoint } from './link-arc.ts'
@@ -113,31 +112,26 @@ function measure({ model, ctx }: { model: SystemsModel; ctx: Context }): LayoutN
 
 /** Each loop's look: its kind's color, its middle and turn, and its trend. */
 function loopViews({
-  rings,
   loops,
   nodes,
   links,
   trends,
   ctx,
 }: {
-  rings: Ring[]
   loops: NamedLoop[]
   nodes: Map<string, LayoutNode>
   links: Link[]
   trends: Record<string, Trend>
   ctx: Context
 }): LoopView[] {
-  const rank = (ring: Ring) => loops.indexOf(ring.loop)
-  const byImportance = [...rings].sort((left, right) => rank(left) - rank(right))
-  return byImportance.map((ring) => {
-    const points = ring.members.flatMap((id) => nodes.get(id) ?? [])
+  return loops.map((loop) => {
+    const points = loop.cycle.nodes.flatMap((id) => nodes.get(id) ?? [])
     return {
-      ring,
-      loop: ring.loop,
-      swatch: loopSwatch({ tokens: ctx.tokens, kind: ring.loop.kind }),
+      loop,
+      swatch: loopSwatch({ tokens: ctx.tokens, kind: loop.kind }),
       center: centroid(points),
       clockwise: signedArea(points) >= 0,
-      trend: trends[ring.loop.tag] ?? loopTrend({ loop: ring.loop, links }),
+      trend: trends[loop.tag] ?? loopTrend({ loop, links }),
     }
   })
 }
@@ -322,64 +316,11 @@ function drawEdge({ edge, id, loops, ctx }: { edge: Edge; id: string; loops: str
 }
 
 /**
- * A debugging overlay (`guides: on`): each loop's layout circle, dashed in its color, and the
- * full circle under every drawn link, thin. Links on one circle share it; hovering a circle
- * lists what lies on it (loop tags, and links by their variables' codes).
+ * A debugging overlay (`guides: on`): the layout's shapes, each circle dashed with its name (S
+ * seed, T touching, E ear arc, D teardrop) at its center, a teardrop's body and the tangent lines
+ * from its hub. Hovering one lists its loop, geometry, links and the variables on it with their angles.
  */
 function drawGuides({
-  rings,
-  views,
-  edges,
-  code,
-  ctx,
-}: {
-  rings: Ring[]
-  views: LoopView[]
-  edges: Edge[]
-  code: (id: string) => string
-  ctx: Context
-}): string {
-  const circles: { center: { x: number; y: number }; r: number; stroke: string; layout: boolean; on: string[] }[] = []
-  const add = (center: { x: number; y: number }, r: number, stroke: string, layout: boolean, on: string) => {
-    const same = circles.find(
-      (c) => Math.hypot(c.center.x - center.x, c.center.y - center.y) + Math.abs(c.r - r) < 2,
-    )
-    if (same) same.on.push(on)
-    else circles.push({ center, r, stroke, layout, on: [on] })
-  }
-  const colorOf = (ring: Ring | null | undefined) =>
-    views.find((v) => v.ring === ring)?.swatch.strong ?? ctx.tokens.muted
-  for (const rg of rings) if (rg.circle) add(rg.circle.center, rg.circle.r, colorOf(rg), true, rg.loop.tag)
-  for (const { curve, owner, link } of edges)
-    if (curve.center) add(curve.center, curve.r, colorOf(owner?.ring), false, `${code(link.from)}→${code(link.to)}`)
-  const drawn = circles.map(({ center, r, stroke, layout, on }) =>
-    h(
-      'g',
-      { 'data-on': on.join(' ') },
-      h('title', {}, on.join(' · ')),
-      h('circle', {
-        cx: n(center.x),
-        cy: n(center.y),
-        r: n(r),
-        fill: 'none',
-        stroke,
-        'stroke-width': layout ? 1.5 : 0.75,
-        'stroke-dasharray': layout ? '6 5' : undefined,
-        opacity: layout ? 0.7 : 0.45,
-        'pointer-events': 'stroke',
-      }),
-      h('circle', { cx: n(center.x), cy: n(center.y), r: 2.5, fill: stroke }),
-    ),
-  )
-  return h('g', { class: 'guides' }, ...drawn)
-}
-
-/**
- * The v2 layout's shapes as guides: each circle dashed with its name (S seed, T touching, E ear
- * arc, D teardrop) at its center, a teardrop's body and the tangent lines from its hub.
- * Hovering one lists its loop, geometry, links and the variables on it with their angles.
- */
-function drawV2Guides({
   layout,
   links,
   views,
@@ -492,40 +433,37 @@ export function drawTitle({
   })
 }
 
-/** Renders a causal loop diagram. */
-export function renderCld(model: SystemsModel, ctx: Context): Drawing {
-  const { tokens, text: kit } = ctx
+/** Lays the variables out with cld-v2.ts and draws each link along the curve it gave. */
+function layOut({ model, ctx }: { model: SystemsModel; ctx: Context }) {
   const { links, loops } = analyse(model)
-  const { title } = model
   const nodes = measure({ model, ctx })
-  const on = (key: string) => /^(on|true|yes)$/i.test(ctx.options[key] ?? '')
   const byId = new Map(nodes.map((node) => [node.id, node]))
-  const v2: V2Layout | null =
-    ctx.options.layout === 'v2'
-      ? span('cld:layout-v2', () =>
-          layoutV2({ variables: model.variables, links, loops, radius: Object.assign((id: string) => byId.get(id)?.r ?? DOT, { label: (id: string) => byId.get(id)?.label }) }),
-        )
-      : null
-  if (v2) for (const node of nodes) Object.assign(node, v2.positions.get(node.id) ?? { x: 0, y: 0 })
-  const rings: Ring[] = v2
-    ? loops.map((loop) => ({ loop, members: loop.cycle.nodes, r: 0, hold: 0, circle: null }))
-    : span('cld:layout', () => layoutCld({ nodes, links, loops, rng: ctx.rng.fork('cld') }))
-  const views = loopViews({ rings, loops, nodes: byId, links, trends: model.trends, ctx })
-  const fills = kindFills({ model, ctx })
+  const radius = Object.assign((id: string) => byId.get(id)?.r ?? DOT, { label: (id: string) => byId.get(id)?.label })
+  const layout: V2Layout = span('cld:layout', () => layoutV2({ variables: model.variables, links, loops, radius }))
+  for (const node of nodes) Object.assign(node, layout.positions.get(node.id) ?? { x: 0, y: 0 })
+  const views = loopViews({ loops, nodes: byId, links, trends: model.trends, ctx })
   const tint = !/^(off|none|false|no)$/i.test(ctx.options.tint ?? '')
-  const edges = buildEdges({ links, nodes: byId, views, tint, curves: v2?.curves })
-  // With short codes on, labels are placed for the code drawn, not the full name the layout
-  // measured, so a code sits right by its dot.
-  if (on('codes'))
+  const edges = buildEdges({ links, nodes: byId, views, tint, curves: layout.curves })
+  return { links, loops, nodes, layout, views, edges }
+}
+
+type Laid = ReturnType<typeof layOut>
+
+/**
+ * Where labels, loop markers and signs go, clear of the dots and links, and the frame round it
+ * all. With short codes on, labels are placed for the code drawn, not the full name the layout
+ * measured, so a code sits right by its dot.
+ */
+function placeAll({ laid: { nodes, views, edges }, codes, ctx }: { laid: Laid; codes: boolean; ctx: Context }) {
+  if (codes)
     nodes.forEach((node, i) => {
-      node.label = { w: textWidth({ label: guideCode(i), ctx }), h: kit.lineHeight({ size: LABEL }) }
+      node.label = { w: textWidth({ label: guideCode(i), ctx }), h: ctx.text.lineHeight({ size: LABEL }) }
     })
-  const ids = linkIds(links)
   const obstacles: Obstacles = {
     boxes: nodes.map((node) => inflate({ box: dotBox(node), pad: 4 })),
     points: edges.flatMap((e) => e.samples),
   }
-  const { labels, markers, signs } = span('cld:place', () => ({
+  const spots = span('cld:place', () => ({
     labels: placeLabels({ nodes, views, edges, obstacles }),
     markers: placeMarkers({ views, edges, obstacles, ctx }),
     signs: placeSigns({ edges, obstacles }),
@@ -533,128 +471,157 @@ export function renderCld(model: SystemsModel, ctx: Context): Drawing {
   const frame = bounds({
     boxes: [
       ...nodes.map(dotBox),
-      ...labels,
-      ...markers.map((m) => m.box),
-      ...signs.map((s) => boxAt({ center: s, w: 18, h: 18 })),
+      ...spots.labels,
+      ...spots.markers.map((m) => m.box),
+      ...spots.signs.map((s) => boxAt({ center: s, w: 18, h: 18 })),
     ],
     points: edges.flatMap((e) => e.samples),
   })
-  const margin = 28
-  const top = title ? 64 : margin
-  const titleW = title ? kit.width(title, { size: 20, weight: 700 }) : 0
-  const width = Math.max(frame.w, titleW) + margin * 2
-  const dx = margin - frame.x + (width - margin * 2 - frame.w) / 2
-  const rows = legendRows({ model, width: width - margin * 2, ctx })
+  return { ...spots, obstacles, frame }
+}
+
+type Spots = ReturnType<typeof placeAll>
+
+/**
+ * The `codes: on` key: each variable's code and loop's tag with its full name, the layout's
+ * score, and legibility cues not yet in the score, kept in the key while they prove themselves.
+ */
+function codeKey({
+  model,
+  laid: { nodes, views, layout },
+  cues,
+  width,
+  ctx,
+}: {
+  model: SystemsModel
+  laid: Laid
+  cues: Record<string, number>
+  width: number
+  ctx: Context
+}): string[] {
+  const flagged = Object.entries(cues).filter(([k, v]) => v && !/^(worst|most)/.test(k))
+  return guideKey({
+    entries: [
+      ...nodes.map((node, i) => `${guideCode(i)}: ${model.labels[node.id] ?? node.id}`),
+      ...views.map((v) => `${v.loop.tag}: ${v.loop.name || '(unnamed)'}`),
+      `score ${formatScore(layout.score)}`,
+      ...(flagged.length ? [`cues ${flagged.map(([k, v]) => `${k} ${v}`).join(', ')}`] : []),
+    ],
+    width,
+    ctx,
+  })
+}
+
+/** The key's lines, under the legend, or nothing. */
+function drawKey({ lines, x, y, ctx }: { lines: string[]; x: number; y: number; ctx: Context }): string {
+  if (!lines.length) return ''
+  return text({
+    x,
+    y: y + (lines.length * KEY_LINE) / 2,
+    anchor: 'start',
+    lines,
+    size: KEY_SIZE,
+    weight: WEIGHT,
+    fill: ctx.tokens.muted,
+    lineHeight: KEY_LINE,
+    shift: ctx.text.baselineShift({ size: KEY_SIZE }),
+  })
+}
+
+/** The diagram itself: guides when asked, then links, variables, loop markers and polarity signs. */
+function drawDiagram({
+  model,
+  laid: { links, nodes, layout, views, edges },
+  spots: { labels, markers, signs, obstacles },
+  show: { codes, guides },
+  cues,
+  ctx,
+}: {
+  model: SystemsModel
+  laid: Laid
+  spots: Spots
+  show: { codes: boolean; guides: boolean }
+  cues: Record<string, number>
+  ctx: Context
+}): string {
+  const { tokens, text: kit } = ctx
+  const ids = linkIds(links)
+  const fills = kindFills({ model, ctx })
   const loopsOf = (i: number) => views.filter((v) => v.loop.cycle.links.includes(i)).map((v) => v.loop.tag).join(' ')
-  const legendY = top + frame.h + margin / 2
   const look = tokens.look === 'sketch' ? { filter: 'url(#mm-ink)' } : {}
+  const nameOf = (id: string) => model.labels[id] ?? id
+  const codeOf = (id: string) => (codes ? guideCode(nodes.findIndex((x) => x.id === id)) : nameOf(id))
   const signMarks = edges.map((edge, i) =>
     edge.link.polarity === '?'
       ? ''
-      : drawSign({
-          polarity: edge.link.polarity,
-          at: signs[i],
-          color: edge.color?.strong ?? tokens.fg,
-          tokens,
-          kit,
-        }),
+      : drawSign({ polarity: edge.link.polarity, at: signs[i], color: edge.color?.strong ?? tokens.fg, tokens, kit }),
   )
-  const guides = on('guides')
-  const codes = on('codes')
-  const nameOf = (id: string) => model.labels[id] ?? id
-  const codeOf = (id: string) => (codes ? guideCode(nodes.findIndex((x) => x.id === id)) : nameOf(id))
-  // v2 scored its own drawing, with loops in the order they were finished.
-  const score = v2
-    ? v2.score
-    : guides
-    ? scoreDrawing({
-        nodes,
-        links: edges.map((e) => ({
-          from: e.link.from,
-          to: e.link.to,
-          curve: e.curve,
-        })),
-        loops: views.map((v) => v.loop.cycle.nodes),
-      })
-    : null
-  // Legibility cues not yet in the score: in the key while they prove themselves.
-  const cues = guides || codes ? legibility({ edges, nodes, views, labels, markers }) : {}
-  const flagged = Object.entries(cues).filter(([k, v]) => v && !/^(worst|most)/.test(k))
-  const keyLines = codes
-    ? guideKey({
-        entries: [
-          ...nodes.map((node, i) => `${guideCode(i)}: ${nameOf(node.id)}`),
-          ...views.map((v) => `${v.loop.tag}: ${v.loop.name || '(unnamed)'}`),
-          ...(score ? [`score ${formatScore(score)}`] : []),
-          ...(flagged.length ? [`cues ${flagged.map(([k, v]) => `${k} ${v}`).join(', ')}`] : []),
-        ],
-        width: width - margin * 2,
-        ctx,
-      })
-    : []
+  const overlay = guides
+    ? h(
+        'g',
+        {
+          'data-mm-score': JSON.stringify(layout.score.measures),
+          'data-mm-legibility': JSON.stringify(cues),
+          'data-mm-plan': planText({ layout, links, code: codeOf }),
+        },
+        drawGuides({ layout, links, views, code: codeOf, obstacles, ctx }),
+      )
+    : ''
+  return (
+    overlay +
+    h(
+      'g',
+      { class: 'links', ...look },
+      ...edges.map((edge) => drawEdge({ edge, id: ids[edge.index], loops: loopsOf(edge.index), ctx })),
+    ) +
+    h(
+      'g',
+      { class: 'variables' },
+      ...nodes.map((node, i) =>
+        drawNode({
+          node,
+          label: codes ? guideCode(i) : nameOf(node.id),
+          box: labels[i],
+          fill: fills.get(`var:${node.id}`),
+          trend: model.trends[node.id],
+          ctx,
+        }),
+      ),
+    ) +
+    h('g', { class: 'loops' }, ...markers.map((m) => drawLoopMark({ badge: m.badge, at: m.at, kit, tokens }))) +
+    h('g', { class: 'signs' }, ...signMarks)
+  )
+}
+
+/** Renders a causal loop diagram. */
+export function renderCld(model: SystemsModel, ctx: Context): Drawing {
+  const { title } = model
+  const on = (key: string) => /^(on|true|yes)$/i.test(ctx.options[key] ?? '')
+  const show = { codes: on('codes'), guides: on('guides') }
+  const laid = layOut({ model, ctx })
+  const spots = placeAll({ laid, codes: show.codes, ctx })
+  const { frame } = spots
+  const margin = 28
+  const top = title ? 64 : margin
+  const titleW = title ? ctx.text.width(title, { size: 20, weight: 700 }) : 0
+  const width = Math.max(frame.w, titleW) + margin * 2
+  const dx = margin - frame.x + (width - margin * 2 - frame.w) / 2
+  const rows = legendRows({ model, width: width - margin * 2, ctx })
+  const legendY = top + frame.h + margin / 2
+  const cues =
+    show.guides || show.codes
+      ? legibility({ edges: laid.edges, nodes: laid.nodes, views: laid.views, labels: spots.labels, markers: spots.markers })
+      : {}
+  const keyLines = show.codes ? codeKey({ model, laid, cues, width: width - margin * 2, ctx }) : []
   const keyY = legendY + (rows.length ? rows.length * KEY_ROW + margin / 2 : 0)
   const body =
     drawTitle({ title, width, ctx }) +
-    g(
-      { x: dx, y: top - frame.y },
-      guides
-        ? h(
-            'g',
-            {
-              'data-mm-score': score ? JSON.stringify(score.measures) : undefined,
-              'data-mm-legibility': JSON.stringify(cues),
-              'data-mm-plan': v2 ? planText({ layout: v2, links, code: codeOf }) : undefined,
-            },
-            v2
-              ? drawV2Guides({ layout: v2, links, views, code: codeOf, obstacles, ctx })
-              : drawGuides({ rings, views, edges, code: codeOf, ctx }),
-          )
-        : '',
-      h(
-        'g',
-        { class: 'links', ...look },
-        ...edges.map((edge) => drawEdge({ edge, id: ids[edge.index], loops: loopsOf(edge.index), ctx })),
-      ),
-      h(
-        'g',
-        { class: 'variables' },
-        ...nodes.map((node, i) =>
-          drawNode({
-            node,
-            label: codes ? guideCode(i) : nameOf(node.id),
-            box: labels[i],
-            fill: fills.get(`var:${node.id}`),
-            trend: model.trends[node.id],
-            ctx,
-          }),
-        ),
-      ),
-      h(
-        'g',
-        { class: 'loops' },
-        ...markers.map((m) =>
-          drawLoopMark({ badge: m.badge, at: m.at, kit, tokens }),
-        ),
-      ),
-      h('g', { class: 'signs' }, ...signMarks),
-    ) +
-    drawLegend({ rows, fills, x: margin, y: legendY, ctx }) +
-    (keyLines.length
-      ? text({
-          x: margin,
-          y: keyY + (keyLines.length * KEY_LINE) / 2,
-          anchor: 'start',
-          lines: keyLines,
-          size: KEY_SIZE,
-          weight: WEIGHT,
-          fill: tokens.muted,
-          lineHeight: KEY_LINE,
-          shift: kit.baselineShift({ size: KEY_SIZE }),
-        })
-      : '')
+    g({ x: dx, y: top - frame.y }, drawDiagram({ model, laid, spots, show, cues, ctx })) +
+    drawLegend({ rows, fills: kindFills({ model, ctx }), x: margin, y: legendY, ctx }) +
+    drawKey({ lines: keyLines, x: margin, y: keyY, ctx })
   const legendH =
     (rows.length ? rows.length * KEY_ROW + margin / 2 : 0) +
     (keyLines.length ? keyLines.length * KEY_LINE + margin / 2 : 0)
-  const diagnostics = crowded({ model, loops }).length ? [] : tangles({ edges, nodes })
-  return { width, height: top + frame.h + margin + legendH, body, title, diagnostics, css: loopHoverCss(views) }
+  const diagnostics = crowded({ model, loops: laid.loops }).length ? [] : tangles({ edges: laid.edges, nodes: laid.nodes })
+  return { width, height: top + frame.h + margin + legendH, body, title, diagnostics, css: loopHoverCss(laid.views) }
 }

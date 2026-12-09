@@ -8,20 +8,40 @@ import {
   curveSamples,
   curveStep,
 } from './link-arc.ts'
-import { type LayoutNode, onDot, type Ring } from './cld-layout.ts'
-import { byPriority, routes } from './cld-routes.ts'
 import { MERGE } from './cld-score.ts'
-import { wrapAngle } from './vec.ts'
+import { type Box, boxAt, wrapAngle } from './vec.ts'
 import type { Trend } from './trend.ts'
 import type { Link, NamedLoop } from './model.ts'
 
 /**
- * Causal links as drawn: the curves cld-routes.ts gives them, trimmed to the variables' dots,
- * with the tip and heading for the arrowhead and the color of the loop they belong to.
+ * Causal links as drawn: the curves cld-v2.ts gives them, trimmed to the variables' dots, with
+ * the tip and heading for the arrowhead and the color of the loop they belong to.
  */
 
+/** A variable: a dot at (x, y), with room of w × h kept around it for its label. */
+export interface LayoutNode {
+  id: string
+  w: number
+  h: number
+  x: number
+  y: number
+  /** The dot's radius. */
+  r: number
+  /** The label's size; where it goes is decided once the links are drawn. */
+  label: { w: number; h: number }
+}
+
+/** The square around a node's dot. */
+export function dotBox(node: LayoutNode): Box {
+  return boxAt({ center: node, w: node.r * 2, h: node.r * 2 })
+}
+
+/** Whether `p` is within `pad` of a node's dot. */
+function onDot({ node, p, pad }: { node: LayoutNode; p: Point; pad: number }): boolean {
+  return Math.hypot(p.x - node.x, p.y - node.y) <= node.r + pad
+}
+
 export interface LoopView {
-  ring: Ring
   loop: NamedLoop
   swatch: Swatch
   center: Point
@@ -59,7 +79,7 @@ function trimmed({ curve, from, to }: { curve: Curve; from: LayoutNode; to: Layo
   return { t0, t1: Math.max(t0, tipT - curveStep({ curve, distance: 6 })), tipT }
 }
 
-/** Views come by importance, as `loops` lists them. */
+/** Views come by importance, as `loops` lists them; a link takes the color of the first it is on. */
 export function buildEdges({
   links,
   nodes,
@@ -71,28 +91,19 @@ export function buildEdges({
   nodes: Map<string, LayoutNode>
   views: LoopView[]
   tint: boolean
-  /** Curves a layout already drew, by link index (layout v2); otherwise links are routed here. */
-  curves?: Map<number, Curve>
+  /** The curves the layout drew, by link index. */
+  curves: Map<number, Curve>
 }): Edge[] {
-  const rings = byPriority({ rings: views.map((v) => v.ring), loops: views.map((v) => v.loop) })
-  const drawn = curves
-    ? links.map((_, index) => {
-        const curve = curves.get(index)
-        return curve ? { index, curve, owner: rings.find((r) => r.loop.cycle.links.includes(index)) ?? null } : null
-      })
-    : routes({ nodes, links, rings })
-  const out = drawn.flatMap((route) => {
-    if (!route) return []
-    const link = links[route.index]
+  const out = links.flatMap((link, index) => {
+    const curve = curves.get(index)
     const from = nodes.get(link.from)
     const to = nodes.get(link.to)
-    if (!from || !to) return []
-    const { curve } = route
+    if (!curve || !from || !to) return []
     const { t0, t1, tipT } = trimmed({ curve, from, to })
-    const owner = views.find((v) => v.ring === route.owner) ?? null
+    const owner = views.find((v) => v.loop.cycle.links.includes(index)) ?? null
     return [
       {
-        index: route.index,
+        index,
         link,
         curve,
         t0,

@@ -1,7 +1,6 @@
 import { curveHeading } from './link-arc.ts'
 import { REACH, reachPast, type ScoreLink } from './cld-score.ts'
-import type { Edge, LoopView } from './cld-edges.ts'
-import type { LayoutNode } from './cld-layout.ts'
+import type { Edge, LayoutNode, LoopView } from './cld-edges.ts'
 import { inside, loopOutline, type Marker } from './cld-spots.ts'
 import { type Box, contains, overlap } from './vec.ts'
 import { wrapAngle } from './vec.ts'

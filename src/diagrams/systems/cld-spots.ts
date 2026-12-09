@@ -1,8 +1,7 @@
 import type { Point } from '../../core/geometry.ts'
 import { balance } from '../../core/text.ts'
 import type { Context } from '../../core/types.ts'
-import type { Edge, LoopView } from './cld-edges.ts'
-import type { LayoutNode } from './cld-layout.ts'
+import type { Edge, LayoutNode, LoopView } from './cld-edges.ts'
 import { curveHeading, curvePoint, curveSamples, curveStep } from './link-arc.ts'
 import { type Badge, badgeSize, LOOP_MARK, LOOP_RING } from './marks.ts'
 import {
@@ -334,7 +333,7 @@ export function placeLabels({
   const middle = centroid(nodes)
   const outlines = views.map((view) => loopOutline({ view, edges }))
   return nodes.map((node) => {
-    const centers = views.filter((v) => v.ring.members.includes(node.id)).map((v) => v.center)
+    const centers = views.filter((v) => v.loop.cycle.nodes.includes(node.id)).map((v) => v.center)
     const from = centers.length ? centroid(centers) : middle
     const away = Math.atan2(node.y - from.y, node.x - from.x)
     const within = insideCost({ node, views, outlines })
