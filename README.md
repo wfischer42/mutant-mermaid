@@ -6,23 +6,15 @@ Mermaid sequence diagram all look like they belong together.
 
 | Flowchart | Causal loop diagram |
 |---|---|
-| [![Flowchart](docs/images/flowchart.png)](examples/flow/order-status.mmd?plain=1) | [![Causal loop diagram](docs/images/causal-loop.png)](examples/systems/cld-adoption.mmd?plain=1) |
+| [![Flowchart](docs/images/flowchart.png)](examples/flow/order-status.mmd?plain=1) | [![Causal loop diagram](docs/images/causal-loop.png)](examples/systems/cld-shipping-pressure.mmd?plain=1) |
 
 **Stock and flow**
 
 [![Stock and flow diagram](docs/images/stock-and-flow.png)](examples/systems/stockflow-hiring.mmd?plain=1)
 
-**Swim lanes**
-
-[![Swim lanes](docs/images/swimlane.png)](examples/mermaid/swimlane.mmd?plain=1)
-
 **Timeline**
 
 [![Timeline](docs/images/timeline.png)](examples/timeline/roadmap.mmd?plain=1)
-
-**Pyramid**
-
-[![Pyramid](docs/images/pyramid.png)](examples/templates/pyramid-maslow.mmd?plain=1)
 
 **Mind map**
 

@@ -1,0 +1,16 @@
+cld "Shipping under pressure"
+  %% Cutting corners speeds delivery now and slows it later; hiring helps, but slowly.
+  "Delivery speed" -> Revenue : +
+  Revenue -> Hiring : +
+  Hiring -> "Delivery speed" : + ||
+  "Schedule pressure" -> Shortcuts : +
+  Shortcuts -> "Delivery speed" : +
+  "Delivery speed" -> "Schedule pressure" : -
+  Shortcuts -> "Tech debt" : + ||
+  "Tech debt" -> "Delivery speed" : -
+  "Tech debt" -> Bugs : +
+  Bugs -> "Schedule pressure" : +
+  loop B "Catch up"
+  loop R "Debt spiral": "Schedule pressure", Shortcuts, "Tech debt", "Delivery speed"
+  loop R "Firefighting": "Schedule pressure", Shortcuts, "Tech debt", Bugs
+  loop R "Growth": "Delivery speed", Revenue, Hiring
