@@ -4,16 +4,88 @@ Handsome diagrams from short, Mermaid-shaped text. It renders in the browser or 
 to SVG or PNG. Everything shares one OKLCH theme, so a pyramid, a causal loop diagram and a themed
 Mermaid sequence diagram all look like they belong together.
 
+| Flowchart | Causal loop diagram |
+|---|---|
+| [![Flowchart](docs/images/flowchart.png)](examples/flow/order-status.mmd?plain=1) | [![Causal loop diagram](docs/images/causal-loop.png)](examples/systems/cld-adoption.mmd?plain=1) |
+
+**Stock and flow**
+
+[![Stock and flow diagram](docs/images/stock-and-flow.png)](examples/systems/stockflow-hiring.mmd?plain=1)
+
+**Swim lanes**
+
+[![Swim lanes](docs/images/swimlane.png)](examples/mermaid/swimlane.mmd?plain=1)
+
+**Timeline**
+
+[![Timeline](docs/images/timeline.png)](examples/timeline/roadmap.mmd?plain=1)
+
+**Pyramid**
+
+[![Pyramid](docs/images/pyramid.png)](examples/templates/pyramid-maslow.mmd?plain=1)
+
+**Mind map**
+
+[![Mind map](docs/images/mindmap.png)](examples/mindmap/mindmap-japan.mmd?plain=1)
+
+**Sequence diagram** (stock Mermaid, in the same theme)
+
+[![Sequence diagram](docs/images/sequence.png)](examples/mermaid/sequence.mmd?plain=1)
+
+Click an image to see the source that drew it.
+
+## Get started
+
+You need Node 22.18 or newer (it runs the TypeScript source directly) and, to work on the repo,
+pnpm 12. The package isn't on npm, so start from a clone:
+
 ```sh
-pnpm install
-pnpm gallery                                   # http://localhost:5199: every example, live playground
-pnpm exec tsx src/cli.ts render notes.mmd -o notes.png --theme meadow [--dark] [--look sketch]
-pnpm exec tsx src/cli.ts list                  # every diagram type and its keywords
+git clone https://github.com/wfischer42/mutant-mermaid.git
+cd mutant-mermaid
+pnpm install                  # also builds dist/
+pnpm gallery                  # http://localhost:5199: every example, plus a live playground
 ```
 
-From the CLI, SVG output follows the viewer's light or dark setting unless `--dark` fixes it, and
-`--inline` (or `-o x.html`) prints an `<img>` tag for a chat's HTML view, which follows the chat's
-own setting. PNGs keep one palette.
+Then write a diagram in a text file, say `notes.mmd`:
+
+```
+pyramid "Testing pyramid"
+  End-to-end : few, slow, brittle
+  Integration
+  Unit tests : many, fast, isolated
+```
+
+and render it:
+
+```sh
+node src/cli.ts render notes.mmd -o notes.png
+```
+
+## The command line
+
+```sh
+node src/cli.ts render notes.mmd -o notes.png   # .png, .svg or .html, picked by the extension
+node src/cli.ts render - -o out.svg < notes.mmd  # read the source from stdin
+node src/cli.ts list                             # every diagram type and its keywords
+node src/cli.ts guide                            # what each type is for
+node src/cli.ts guide timeline                   # one type's full syntax, with an example
+```
+
+`render` options:
+
+| Option | Does |
+|---|---|
+| `--theme NAME` | A palette from [Themes and looks](#themes-and-looks); `meadow` by default |
+| `--dark` | The theme's dark variant |
+| `--look NAME` | `clean` (default), `organic`, `sketch` or `boxy` |
+| `--scale N` | PNG pixels per unit; 2 by default |
+| `--inline` | Print an `<img>` tag for a chat's HTML view instead of writing a file (`-o x.html` does the same) |
+| `--guides` | Causal loop diagrams: draw the layout's construction lines and scores, for debugging the layout |
+| `--codes` | Causal loop diagrams: replace variable names with short codes, listed in a key below |
+| `--plan` | Causal loop diagrams: print the layout plan as text (implies `--guides`) |
+
+SVG and inline output follow the viewer's light or dark setting unless `--dark` fixes it. PNGs
+keep one palette.
 
 The first word of a source picks the renderer. If one of our types claims that word, our renderer
 draws it. Any other Mermaid type (sequence, class, ER, gantt, sankey…) goes to Mermaid 12, themed
@@ -22,17 +94,32 @@ and resvg draws the PNG: no browser needed.
 
 ## Claude Code plugin
 
-This repo is also a Claude Code plugin marketplace. Its `show-diagram` skill renders a diagram to PNG and
-shows it beside the session: in a Rex or tmux pane (tmux needs `timg`), else in the system image viewer.
+This repo is also a Claude Code plugin marketplace. Its `show-diagram` skill lets Claude draw
+diagrams as pictures instead of printing Mermaid code blocks. Install it from GitHub, with no clone:
 
 ```sh
-claude plugin marketplace add /path/to/mutant-mermaid
+claude plugin marketplace add wfischer42/mutant-mermaid
 claude plugin install mutant-mermaid@mutant-mermaid
 ```
 
-It needs Node 22.18 or newer, which runs the TypeScript source with nothing to build. The first render
-installs the runtime packages with npm. To pick up changes to the renderer, bump the version in
+Then ask for a diagram in plain words, for example "draw the login flow as a flowchart" or "show
+the feedback loops in our hiring problem". Claude picks a diagram type, writes the source, renders
+it to PNG and shows it beside the session:
+
+- in a pane to the right, when Claude runs inside Rex (a terminal with scriptable panes) or tmux
+  (tmux needs [`timg`](https://github.com/hzeller/timg));
+- in Claude Desktop's Cowork, as a PNG saved to a `diagrams/` folder in the shared folder;
+- otherwise in the system image viewer (Preview on macOS).
+
+It also links the PNG in its reply. The plugin needs Node 22.18 or newer; the first render
+installs the renderer's packages, which takes a few seconds.
+
+To pick up a newer renderer after pulling changes, bump the version in
 `.claude-plugin/plugin.json` and run `claude plugin update mutant-mermaid@mutant-mermaid`.
+
+No MCP server is included yet, so tools that connect only over MCP (such as Cursor) can't call
+it. The skill file (`skills/show-diagram/SKILL.md`) is plain Markdown that
+other agents can follow, given the repo on disk.
 
 ## Diagram types
 
@@ -148,7 +235,7 @@ Wireframes:
 - **Presets:** `meadow` (default, warm), `ink` (cool and technical), `dusk` (dark jewel tones),
   `paper` (muted earth tones), `candy` (bright). Each one also works with `--dark`.
 - **Darker canvases:** `midnight` (blue-black, cool colors), `carbon` (untinted graphite) and
-  `neon` open dark, on a canvas close to black. `phosphor` is Pod's amber terminal: warm black,
+  `neon` open dark, on a canvas close to black. `phosphor` is an amber CRT terminal: warm black,
   amber type and bright CRT colors; its light variant is amber ink on warm paper.
 - **High contrast:** `stark` (white and near-black, deep saturated lines; `--dark` flips it to
   black) and `neon` (bright lines on black). Text is at least 15:1 against the canvas, and lines
@@ -197,7 +284,8 @@ Semantic roles (`positive`, `negative`, `caution`, `reinforcing`, `balancing`) a
 `colors` by hue unless `roles` names them.
 
 The package exports the compiled `dist/` (ESM with `.d.ts`); `pnpm build` makes it, and
-`pnpm install` runs that. `mermaid@12` is an optional peer dependency, needed only for
+`pnpm install` runs that. It isn't on npm, and pnpm won't build it as a `github:` dependency
+without `allowBuilds`, so for now use it from a clone. `mermaid@12` is an optional peer dependency, needed only for
 stock Mermaid types. `playwright` is optional too: only `pnpm mermaid:snapshots` uses it, to
 render Chromium references that `--jsdom` renders are checked against.
 
