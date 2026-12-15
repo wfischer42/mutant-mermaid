@@ -54,6 +54,28 @@ export function centerLabels({ root, fontSize }: { root: Element; fontSize: numb
 }
 
 /**
+ * Swim lane edge labels come with an empty background rect (Mermaid sizes it only when asked to),
+ * so the edge's line ran through the words. Sizing it to the text lets the theme's
+ * `.edgeLabel rect` fill mask the line, as in every other diagram.
+ *
+ * shortcut: an unrendered DOM (the browser's DOMParser path) measures 0, so its labels stay bare;
+ * measure from text metrics if the gallery's swim lanes need it.
+ */
+export function backEdgeLabels(root: Element): void {
+  for (const rect of Array.from(root.querySelectorAll('.edgeLabel rect.background:not([width])'))) {
+    const text = rect.nextElementSibling
+    const measure: unknown = text && Reflect.get(text, 'getBBox')
+    const box = typeof measure === 'function' ? measure.call(text) : null
+    if (!box?.width) continue
+    const pad = 2
+    rect.setAttribute('x', String(box.x - pad))
+    rect.setAttribute('y', String(box.y - pad))
+    rect.setAttribute('width', String(box.width + pad * 2))
+    rect.setAttribute('height', String(box.height + pad * 2))
+  }
+}
+
+/**
  * How much smaller to draw a diagram than its viewBox so its labels come out at the theme's size.
  * Venn diagrams alone size their text to a fixed canvas (48px on 800 × 450) rather than the canvas
  * to their text, which made their labels several times the size of every other diagram's.
@@ -261,6 +283,7 @@ export function finish({
   styleUnstyled({ root, css: options.fallbackCss })
   capTreemap({ root, fontSize: options.fontSize })
   centerLabels({ root, fontSize: options.fontSize })
+  backEdgeLabels(root)
   const scale = typeScale({ root, fontSize: options.fontSize })
   const box = frame({ root, options })
   if (!box) return null
@@ -292,6 +315,7 @@ export function postprocess({
 
 const STEPS = [
   centerLabels,
+  backEdgeLabels,
   typeScale,
   fontSizeOf,
   resize,

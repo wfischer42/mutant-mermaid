@@ -97,6 +97,16 @@ describe('renderMermaidJsdom', () => {
     for (const end of ends) expect(end).toBeLessThan(y + h - 10)
   })
 
+  it('backs each swim lane edge label, so the line does not run through its words', async () => {
+    const source = 'swimlane-beta LR\n  subgraph a [A]\n    x[X]\n  end\n  subgraph b [B]\n    y[Y]\n  end\n  x -- yes --> y'
+    const result = await renderMermaidJsdom({ source })
+    if ('error' in result) throw new Error(result.error)
+    const backs = [...result.svg.matchAll(/<rect class="background"[^>]*>/g)].map((m) => m[0])
+    const edge = backs.filter((b) => / width="[\d.]+"/.test(b))
+    expect(edge.length).toBe(1)
+    expect(Number(/ width="([\d.]+)"/.exec(edge[0])?.[1])).toBeGreaterThan(10)
+  })
+
   it('reports a bad source as an error', async () => {
     const result = await renderMermaidJsdom({ source: 'sequenceDiagram\n  A->>' })
     expect(result).toHaveProperty('error')
