@@ -154,6 +154,22 @@ describe('vertical label dodging', () => {
   })
 })
 
+describe('vertical timeline lines', () => {
+  it('break around the labels they pass', async () => {
+    const { svg } = await render(
+      'timeline "T" direction=vertical\n  section A\n    event Launch week 2026-07-01 !major\n  section B\n    event Later 2026-09-01',
+    )
+    const label = /x="([\d.]+)"[^>]*>Launch week</.exec(svg)
+    const guide = /<path d="([^"]*)"[^>]*stroke-dasharray="5 4"/.exec(svg)?.[1] ?? ''
+    const runs = [...guide.matchAll(/M([\d.]+) [\d.]+H([\d.]+)/g)].map((m) => [+m[1], +m[2]])
+    const x = Number(label?.[1])
+    expect(x).toBeGreaterThan(0)
+    expect(runs).toHaveLength(2)
+    expect(runs[0][1]).toBeLessThan(x)
+    expect(runs[1][0]).toBeGreaterThan(x + 80)
+  })
+})
+
 describe('timeline syntax', () => {
   it("reads Mermaid's timeline syntax with sections and continuations", () => {
     const { model, diagnostics } = parseTimeline(`timeline

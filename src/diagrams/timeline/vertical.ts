@@ -161,7 +161,7 @@ function drawGrid(frame: VFrame): string[] {
   const { tokens } = frame.ctx
   return frame.ticks.map((tick) =>
     h('path', {
-      d: `M${n(frame.axisX)} ${n(tick.x)}H${n(frame.right)}`,
+      d: levelLine({ frame, y: tick.x }),
       stroke: tokens.border,
       'stroke-width': 1,
       'stroke-dasharray': tick.major ? undefined : '2 4',
@@ -207,6 +207,29 @@ function drawLaneRules(frame: VFrame): string[] {
   )
 }
 
+/**
+ * A level line across the plot at `y`, broken around every event and span label it would pass
+ * through. Bars and markers are drawn over it instead.
+ */
+function levelLine({ frame, y }: { frame: VFrame; y: number }): string {
+  const { lanes } = frame
+  const gaps = lanes
+    .flatMap((lane) => [
+      ...lane.events.map((p) => ({ ...p, x: lane.x + SPINE + LABEL_X })),
+      ...lane.spans.map((s) => ({ ...s, top: s.y0, x: lane.x + lane.columns[s.column] + V_BAR + 8 })),
+    ])
+    .filter((b) => y > b.top - 1 && y < b.top + b.height + 1)
+    .map((b) => ({ from: b.x - 5, to: b.x + b.width + 5 }))
+    .sort((a, b) => a.from - b.from)
+  let x = frame.axisX
+  let d = ''
+  for (const gap of [...gaps, { from: frame.right, to: frame.right }]) {
+    if (gap.from > x) d += `M${n(x)} ${n(y)}H${n(gap.from)}`
+    x = Math.max(x, gap.to)
+  }
+  return d
+}
+
 function drawMajorGuides(frame: VFrame): string[] {
   return frame.lanes.flatMap((lane, index) =>
     lane.events
@@ -218,7 +241,7 @@ function drawMajorGuides(frame: VFrame): string[] {
           tokens: frame.ctx.tokens,
         })
         return h('path', {
-          d: `M${n(frame.axisX)} ${n(p.y)}H${n(frame.right)}`,
+          d: levelLine({ frame, y: p.y }),
           stroke: sw.stroke,
           'stroke-width': 1.2,
           'stroke-dasharray': '5 4',
@@ -421,7 +444,7 @@ function drawNow(frame: VFrame): string[] {
   const w = ctx.text.width('Now', { size: 11, weight: WEIGHT.heading }) + 14
   return [
     h('path', {
-      d: `M${n(axisX)} ${n(y)}H${n(frame.right)}`,
+      d: levelLine({ frame, y }),
       stroke: sw.stroke,
       'stroke-width': 1.5,
       'stroke-dasharray': '4 3',
