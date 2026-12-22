@@ -3,7 +3,7 @@ import { clickSyntax, hitAreas, TREE_IDS, treeIds } from '../../core/hooks.ts'
 import type { Diagnostic } from '../../core/parse.ts'
 import { h, text } from '../../core/svg.ts'
 import type { Context, DiagramType, Drawing, Parsed } from '../../core/types.ts'
-import { corner, OUTLINE, type Swatch, swatchFor, type Tokens, WEIGHT } from '../../theme/index.ts'
+import { corner, OUTLINE, outlineOf, type Swatch, swatchFor, type Tokens, WEIGHT } from '../../theme/index.ts'
 import { Bounds } from './canvas.ts'
 import { label, wrapEven } from './label.ts'
 import { type OutlineNode, readOutline, rootOf } from './outline.ts'
@@ -90,7 +90,8 @@ interface Card extends Tidy<Card> {
 
 const ROW_GAP = 76
 const PAD_X = 16
-const STRIPE = 4
+/** The most room between two reasons where they meet their claim. */
+const LANDING = 64
 
 function swatchOf({ node, tokens }: { node: ArgNode; tokens: Tokens }): Swatch {
   const own = node.color ? swatchFor({ tokens, color: node.color }) : null
@@ -110,8 +111,7 @@ function measure({ node, depth, ctx }: { node: ArgNode; depth: number; ctx: Cont
   const style = { size: claim ? 16 : 14, weight: claim ? WEIGHT.title : WEIGHT.body }
   const lines = wrapEven({ kit: ctx.text, text: node.label, style, max: claim ? 300 : 220 })
   const textW = Math.max(...lines.map((l) => ctx.text.width(l, style)))
-  const inset = claim ? 0 : STRIPE + 10
-  const w = Math.max(claim ? 160 : 120, textW + PAD_X * 2 + inset)
+  const w = Math.max(claim ? 160 : 96, textW + PAD_X * 2)
   const hh = lines.length * ctx.text.lineHeight(style) + (claim ? 30 : 24)
   return {
     node,
@@ -157,32 +157,20 @@ function drawCard({ card, ctx }: { card: Card; ctx: Context }): string {
   const { tokens, text: kit } = ctx
   const claim = card.depth === 0
   const dashed = card.node.relation === 'question'
+  const claimStroke = card.node.color ? card.swatch.strong : tokens.fg
   const r = (base: number) => corner({ tokens, r: base })
-  const box = roundedRect({ x: card.x, y: card.y, w: card.w, h: card.h, r: r(claim ? 14 : 10) })
-  const inset = claim ? 0 : STRIPE + 10
+  const box = roundedRect({ x: card.x, y: card.y, w: card.w, h: card.h, r: r(claim ? 10 : 8) })
   return [
     h('path', {
       d: box,
       fill: tokens.surface,
-      stroke: claim ? card.swatch.stroke : card.swatch.soft,
+      stroke: claim ? claimStroke : outlineOf(tokens),
       'stroke-width': claim ? OUTLINE.strong : OUTLINE.thin,
       'stroke-dasharray': dashed ? '5 4' : undefined,
-      filter: 'url(#mm-shadow)',
     }),
-    !claim &&
-      h('path', {
-        d: roundedRect({
-          x: card.x + 9,
-          y: card.y + 9,
-          w: STRIPE,
-          h: card.h - 18,
-          r: r(STRIPE / 2),
-        }),
-        fill: card.swatch.stroke,
-      }),
     label({
       kit,
-      x: claim ? card.x + card.w / 2 : card.x + PAD_X + inset,
+      x: claim ? card.x + card.w / 2 : card.x + PAD_X,
       y: card.y + card.h / 2,
       lines: card.lines,
       size: card.fontSize,
@@ -202,7 +190,7 @@ function badge({ at, card, tokens }: { at: Point; card: Card; tokens: Tokens }):
   const disc = h('circle', {
     cx: at.x,
     cy: at.y,
-    r: 10,
+    r: 9,
     fill: card.swatch.strong,
     stroke: tokens.bg,
     'stroke-width': 2.5,
@@ -240,7 +228,7 @@ function connector({
   tokens: Tokens
 }): string {
   const count = parent.children.length
-  const spacing = count > 1 ? Math.min(28, (parent.w - 36) / (count - 1)) : 0
+  const spacing = count > 1 ? Math.min(LANDING, (parent.w - 48) / (count - 1)) : 0
   const ax = parent.x + parent.w / 2 + (index - (count - 1) / 2) * spacing
   const tip = { x: ax, y: parent.y + parent.h + 2 }
   const from = { x: card.x + card.w / 2, y: card.y }
@@ -257,7 +245,7 @@ function connector({
       d: cubicPath(curve),
       fill: 'none',
       stroke: card.swatch.stroke,
-      'stroke-width': 2,
+      'stroke-width': 1.75,
       'stroke-dasharray': card.node.relation === 'question' ? '5 4' : undefined,
     }),
     h('path', { d: arrowHead({ tip, angle: -Math.PI / 2, size: 10 }), fill: card.swatch.stroke }),
@@ -318,8 +306,8 @@ argue "We should move to a four-day week"
   of indent works; a tab counts as 4 spaces. It draws top-down, the claim at the top, so many
   siblings make it wide: keep each level to a few reasons, and each reason to one short sentence.
 - **Colors** come from the mark: green supports, red attacks, amber dashed for questions. \`#name\`
-  or \`#hex\` at the end of a line recolors just that card (names as in other types: \`#teal\`,
-  \`#violet\`…). A \`#color\` on the header colors the claim.
+  or \`#hex\` at the end of a line recolors just that reason's arrow (names as in other types:
+  \`#teal\`, \`#violet\`…). A \`#color\` on the header colors the claim's outline.
 - **Trailing words that look like options are taken as options:** at the end of a line, a
   \`#color\` (palette name or hex), \`!word\` and \`key=value\` are removed from the text (and
   ignored, except the color). Any other \`#word\` stays: \`+ It answers #support\`. Quote the

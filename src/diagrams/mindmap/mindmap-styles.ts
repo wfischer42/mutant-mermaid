@@ -184,7 +184,7 @@ function cardsStyle({ root, everything, ctx }: Styling): StyledParts {
     return line({
       d: curve({ from, to: inEdge(item) }),
       stroke: item.swatch.stroke,
-      width: item.depth === 1 ? 2.5 : 1.6,
+      width: item.depth === 1 ? 2.25 : 1.6,
     })
   })
   const nodes = everything.map((item) =>
@@ -199,7 +199,7 @@ function cardsStyle({ root, everything, ctx }: Styling): StyledParts {
             r: corner({ tokens, r: 7 }),
           }),
           fill: tokens.surface,
-          stroke: item.swatch.stroke,
+          stroke: tokens.border,
           'stroke-width': OUTLINE.thin,
         }),
   )

@@ -5,6 +5,7 @@ import type { Context, DiagramType, Drawing, Parsed } from '../../core/types.ts'
 import {
   corner,
   OUTLINE,
+  outlineOf,
   pick,
   type Swatch,
   swatchFor,
@@ -79,7 +80,6 @@ interface Cell extends Tidy<Cell> {
 }
 
 const COLUMN_GAP = 64
-const STRIPE = 4
 const FONTS = [
   { size: 16, weight: WEIGHT.title, max: 250 },
   { size: 15, weight: WEIGHT.heading, max: 190 },
@@ -151,7 +151,7 @@ function measure({
 function place(root: Cell): Cell[] {
   const cells = walk(root)
   const depths = Math.max(...cells.map((c) => c.depth)) + 1
-  const pad = (depth: number) => (depth === 0 ? 40 : 28 + (depth >= 2 ? STRIPE + 8 : 0))
+  const pad = (depth: number) => (depth === 0 ? 40 : 28)
   const colW = Array.from({ length: depths }, (_, d) =>
     Math.max(...cells.filter((c) => c.depth === d).map((c) => c.textW + pad(d))),
   )
@@ -174,9 +174,10 @@ function cardFill({ cell, tokens }: { cell: Cell; tokens: Tokens }): {
   stroke: string
   ink: string
 } {
-  if (cell.depth === 0) return { fill: tokens.surface, stroke: tokens.fg, ink: tokens.fg }
+  const rootStroke = cell.node.color ? cell.swatch.strong : tokens.fg
+  if (cell.depth === 0) return { fill: tokens.surface, stroke: rootStroke, ink: tokens.fg }
   if (cell.depth === 1) return { fill: tokens.surface, stroke: cell.swatch.stroke, ink: tokens.fg }
-  return { fill: tokens.surface, stroke: cell.swatch.soft, ink: tokens.fg }
+  return { fill: tokens.surface, stroke: outlineOf(tokens), ink: tokens.fg }
 }
 
 /** A small "H" tag on the corner of a hypothesis. */
@@ -201,7 +202,6 @@ function hypothesisTag({ cell, tokens }: { cell: Cell; tokens: Tokens }): string
 function drawCell({ cell, ctx }: { cell: Cell; ctx: Context }): string {
   const { tokens, text: kit } = ctx
   const look = cardFill({ cell, tokens })
-  const deep = cell.depth >= 2
   const strong = cell.node.key || cell.depth === 1
   const r = (base: number) => corner({ tokens, r: base })
   return [
@@ -211,28 +211,16 @@ function drawCell({ cell, ctx }: { cell: Cell; ctx: Context }): string {
         y: cell.y,
         w: cell.w,
         h: cell.h,
-        r: r(cell.depth === 0 ? 14 : 10),
+        r: r(cell.depth === 0 ? 10 : 8),
       }),
       fill: look.fill,
       stroke: cell.node.key ? cell.swatch.strong : look.stroke,
       'stroke-width': strong ? OUTLINE.strong : OUTLINE.thin,
       'stroke-dasharray': cell.node.hypothesis ? '5 4' : undefined,
-      filter: 'url(#mm-shadow)',
     }),
-    deep &&
-      h('path', {
-        d: roundedRect({
-          x: cell.x + 9,
-          y: cell.y + 8,
-          w: STRIPE,
-          h: cell.h - 16,
-          r: r(STRIPE / 2),
-        }),
-        fill: cell.swatch.stroke,
-      }),
     label({
       kit,
-      x: cell.depth === 0 ? cell.x + cell.w / 2 : cell.x + (deep ? 14 + STRIPE + 8 : 14),
+      x: cell.depth === 0 ? cell.x + cell.w / 2 : cell.x + 14,
       y: cell.y + cell.h / 2,
       lines: cell.lines,
       size: cell.fontSize,
@@ -252,8 +240,8 @@ function bracket({ parent, tokens }: { parent: Cell; tokens: Tokens }): string {
   const px = parent.x + parent.w
   const py = parent.center
   const xs = px + COLUMN_GAP / 2
-  const trunk = parent.depth === 0 ? tokens.faint : parent.swatch.stroke
-  const width = parent.depth === 0 ? 2 : 1.6
+  const trunk = parent.depth === 0 ? outlineOf(tokens) : parent.swatch.stroke
+  const width = 1.75
   const stubs = parent.children.map((child) => ({
     child,
     ...elbow({ x: xs, y: py, toX: child.x - 1, toY: child.center, r: corner({ tokens, r: 10 }) }),
@@ -264,7 +252,6 @@ function bracket({ parent, tokens }: { parent: Cell; tokens: Tokens }): string {
   return [
     h('path', { d: spine, stroke: trunk, ...line }),
     ...stubs.map((s) => h('path', { d: s.d, stroke: s.child.swatch.stroke, ...line })),
-    h('circle', { cx: px, cy: py, r: 3, fill: trunk }),
   ].join('')
 }
 

@@ -138,22 +138,98 @@ function crowding({
   return hits
 }
 
-/** The bow that crosses the fewest labels, preferring gentle curves that swing outward. */
-function chooseArc({ from, to, boxes }: { from: Point; to: Point; boxes: Item[] }): Arc {
-  const short = Math.hypot(to.x - from.x, to.y - from.y) < 160
-  const gentle = [0.22, -0.22, 0.35, -0.35, 0.12, -0.12, 0.5, -0.5]
-  const wide = [0.8, -0.8, 1.1, -1.1]
-  const bulges = short ? [0.6, -0.6, 0.45, -0.45, ...gentle, ...wide] : [...gentle, ...wide]
-  const scored = bulges.map((bulge, order) => {
-    const candidate = arc({ from, to, bulge })
-    const outward = Math.hypot(candidate.mid.x, candidate.mid.y) / 1000
-    const hits = crowding({ candidate, from, to, boxes })
-    const tag = { x: candidate.mid.x - 30, y: candidate.mid.y - 9, w: 60, h: 18 }
-    const covered = boxes.some((box) => overlaps({ a: tag, b: box })) ? 15 : 0
-    return { candidate, score: hits * 10 + covered + Math.floor(order / 2) * 0.5 - outward }
+interface Ends {
+  from: Point
+  to: Point
+  /** What this way of attaching costs before its route is judged. */
+  cost: number
+}
+
+/** Attaching where a branch already arrives costs more than an outer, upper or lower edge. */
+const AT_BRANCH = 6
+/** The cost of a label moved up or down off its line to clear something. */
+const NUDGED = 4
+
+/**
+ * The ways a link can attach: facing each other, on both nodes' upper or lower edges, or on their
+ * outer edges when both sit on the same side of the topic.
+ */
+function attachments({ a, b }: { a: Item; b: Item }): Ends[] {
+  const ca = { x: a.x + a.w / 2, y: a.y + a.h / 2 }
+  const cb = { x: b.x + b.w / 2, y: b.y + b.h / 2 }
+  const facing = {
+    from: boxExit({ center: ca, w: a.w, h: a.h, toward: cb, pad: 6 }),
+    to: boxExit({ center: cb, w: b.w, h: b.h, toward: ca, pad: 8 }),
+    cost: AT_BRANCH,
+  }
+  const above = {
+    from: { x: ca.x, y: a.y - 6 },
+    to: { x: cb.x, y: b.y - 8 },
+    cost: 0,
+  }
+  const below = {
+    from: { x: ca.x, y: a.y + a.h + 6 },
+    to: { x: cb.x, y: b.y + b.h + 8 },
+    cost: 0,
+  }
+  if (a.side !== b.side || a.depth === 0 || b.depth === 0) return [above, below, facing]
+  const outer = (item: Item, pad: number): Point => ({
+    x: item.side === 1 ? item.x + item.w + pad : item.x - pad,
+    y: item.y + item.h / 2,
   })
-  scored.sort((p, q) => p.score - q.score)
-  return scored[0].candidate
+  return [{ from: outer(a, 6), to: outer(b, 8), cost: 0 }, above, below, facing]
+}
+
+const BULGES = [0.22, -0.22, 0.35, -0.35, 0.5, -0.5, 0.12, -0.12, 0.8, -0.8, 1.1, -1.1]
+
+interface Route {
+  chosen: Arc
+  from: Point
+  to: Point
+  /** The middle of the label, when the link has one. */
+  spot: Point | null
+}
+
+/**
+ * The way to attach and the bow that cross the fewest nodes and keep the label clear of all of
+ * them, preferring short, gentle curves.
+ */
+function chooseRoute({
+  a,
+  b,
+  boxes,
+  tag,
+  taken,
+}: {
+  a: Item
+  b: Item
+  boxes: Item[]
+  tag: Tag | null
+  taken: Rect[]
+}): Route {
+  const judged = (spot: Point) => {
+    const box = tag && { ...tag.box, x: tag.box.x + spot.x, y: tag.box.y + spot.y }
+    const hit = box && [...boxes, ...taken].some((other) => overlaps({ a: box, b: other }))
+    return { spot, cost: hit ? 25 : 0 }
+  }
+  const scored = attachments({ a, b }).flatMap(({ from, to, cost }) =>
+    BULGES.map((bulge) => {
+      const chosen = arc({ from, to, bulge })
+      const hits = crowding({ candidate: chosen, from, to, boxes })
+      const ideal = tag && tagSpot({ chosen, from, to, tag })
+      const step = tag ? tag.box.h + 3 : 0
+      const spots = ideal
+        ? [0, step, -step].map((dy) => judged({ x: ideal.x, y: ideal.y + dy }))
+        : []
+      const label = spots.find((s) => !s.cost) ?? spots[0]
+      const nudged = label && label !== spots[0] ? NUDGED : 0
+      const span = Math.hypot(to.x - from.x, to.y - from.y) * (1 + Math.abs(bulge))
+      const bow = Math.abs(bulge) * 4 + span / 60
+      const score = hits * 10 + (label?.cost ?? 0) + nudged + cost + bow
+      return { route: { chosen, from, to, spot: label?.spot ?? null }, score }
+    }),
+  )
+  return scored.reduce((best, next) => (next.score < best.score ? next : best)).route
 }
 
 function drawRoot({ root, ctx }: { root: Item; ctx: Context }): string {
@@ -173,34 +249,51 @@ function drawRoot({ root, ctx }: { root: Item; ctx: Context }): string {
   return roundedRect({ x: root.x, y: root.y, w: root.w, h: root.h, r })
 }
 
-function linkLabel({
-  link,
-  mid,
-  ctx,
-  bounds,
-}: {
-  link: CrossLink
-  mid: Point
-  ctx: Context
-  bounds: Bounds
-}): string[] {
-  if (!link.label) return []
+interface Tag {
+  lines: string[]
+  box: Rect
+}
+
+const TAG_FONT = { size: 12.5, weight: WEIGHT.body }
+
+/** A cross-link's label, wrapped, in a box centred on 0, 0. */
+function measureTag({ link, ctx }: { link: CrossLink; ctx: Context }): Tag | null {
+  if (!link.label) return null
+  const kit = ctx.text
+  const lines = kit.wrap(link.label, { ...TAG_FONT, max: 150 })
+  const w = Math.max(...lines.map((l) => kit.width(l, TAG_FONT))) + 16
+  const hh = lines.length * kit.lineHeight(TAG_FONT) + 7
+  return { lines, box: { x: -w / 2, y: -hh / 2, w, h: hh } }
+}
+
+function linkLabel({ tag, mid, ctx }: { tag: Tag; mid: Point; ctx: Context }): string[] {
   const { tokens, text: kit } = ctx
-  const font = { size: 12.5, weight: WEIGHT.body }
-  const lines = kit.wrap(link.label, { ...font, max: 150 })
-  const w = Math.max(...lines.map((l) => kit.width(l, font))) + 16
-  const hh = lines.length * kit.lineHeight(font) + 7
-  const box = { x: mid.x - w / 2, y: mid.y - hh / 2, w, h: hh }
-  bounds.add(box)
+  const box = { ...tag.box, x: tag.box.x + mid.x, y: tag.box.y + mid.y }
   return [
     h('path', {
-      d: roundedRect({ ...box, r: corner({ tokens, r: Math.min(hh / 2, 10) }) }),
+      d: roundedRect({ ...box, r: corner({ tokens, r: Math.min(box.h / 2, 10) }) }),
       fill: tokens.bg,
       stroke: tokens.border,
       'stroke-width': OUTLINE.thin,
     }),
-    label({ kit, ...mid, lines, ...font, fill: tokens.muted }),
+    label({ kit, ...mid, lines: tag.lines, ...TAG_FONT, fill: tokens.muted }),
   ]
+}
+
+/**
+ * Where a link's label sits: on its middle, or on a link too short to show on both sides of it,
+ * just outside the bow.
+ */
+function tagSpot({ chosen, from, to, tag }: { chosen: Arc; from: Point; to: Point; tag: Tag }): Point {
+  const { mid } = chosen
+  const chord = { x: to.x - from.x, y: to.y - from.y }
+  const length = Math.hypot(chord.x, chord.y) || 1
+  const along = Math.abs(chord.x / length) * tag.box.w + Math.abs(chord.y / length) * tag.box.h
+  if (length > along + 48) return mid
+  const out = { x: mid.x - (from.x + to.x) / 2, y: mid.y - (from.y + to.y) / 2 }
+  const bow = Math.hypot(out.x, out.y) || 1
+  const reach = (Math.abs(out.x / bow) * tag.box.w + Math.abs(out.y / bow) * tag.box.h) / 2 + 5
+  return { x: mid.x + (out.x / bow) * reach, y: mid.y + (out.y / bow) * reach }
 }
 
 /** A dashed, gently curved cross-link that bows away from the centre, with an arrowhead. */
@@ -210,24 +303,29 @@ function drawLink({
   placed,
   ctx,
   bounds,
+  taken,
 }: {
   link: CrossLink
   id: string
   placed: MindLayoutResult
   ctx: Context
   bounds: Bounds
+  /** Where earlier links' labels sit; this one's is added. */
+  taken: Rect[]
 }): string {
   const a = placed.items.get(link.from)
   const b = placed.items.get(link.to)
   if (!a || !b || a === b) return ''
   const ink = ctx.tokens.muted
-  const ca = { x: a.x + a.w / 2, y: a.y + a.h / 2 }
-  const cb = { x: b.x + b.w / 2, y: b.y + b.h / 2 }
-  const from = boxExit({ center: ca, w: a.w, h: a.h, toward: cb, pad: 6 })
-  const to = boxExit({ center: cb, w: b.w, h: b.h, toward: ca, pad: 8 })
-  const boxes = [...placed.items.values()].filter((item) => item !== a && item !== b)
-  const chosen = chooseArc({ from, to, boxes })
+  const tag = measureTag({ link, ctx })
+  const boxes = [...placed.items.values()]
+  const { chosen, from, to, spot } = chooseRoute({ a, b, boxes, tag, taken })
   bounds.add({ x: chosen.mid.x - 4, y: chosen.mid.y - 4, w: 8, h: 8 })
+  if (tag && spot) {
+    const box = { ...tag.box, x: tag.box.x + spot.x, y: tag.box.y + spot.y }
+    bounds.add(box)
+    taken.push(box)
+  }
   const back = Math.atan2(from.y - chosen.control.y, from.x - chosen.control.x)
   return h(
     'g',
@@ -242,7 +340,7 @@ function drawLink({
     }),
     h('path', { d: arrowHead({ tip: to, angle: chosen.endAngle, size: 10 }), fill: ink }),
     link.both && h('path', { d: arrowHead({ tip: from, angle: back, size: 10 }), fill: ink }),
-    ...linkLabel({ link, mid: chosen.mid, ctx, bounds }),
+    ...(tag && spot ? linkLabel({ tag, mid: spot, ctx }) : []),
   )
 }
 
@@ -257,6 +355,7 @@ export function renderMindmap(model: MindmapModel, ctx: Context): Drawing {
   const bounds = new Bounds()
   for (const item of [root, ...everything]) bounds.add(item)
   const ids = treeIds(model.root)
+  const taken: Rect[] = []
   const links = model.links.map((link) =>
     drawLink({
       link,
@@ -264,6 +363,7 @@ export function renderMindmap(model: MindmapModel, ctx: Context): Drawing {
       placed,
       ctx,
       bounds,
+      taken,
     }),
   )
   const hits = hitAreas(

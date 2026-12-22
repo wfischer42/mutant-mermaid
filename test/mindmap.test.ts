@@ -167,6 +167,27 @@ describe('mindmap', () => {
     expect(a.svg).toContain('Arashiyama')
   })
 
+  it('keeps cross-link labels off the cards', async () => {
+    const { svg } = await render(
+      'mindmap "Shipping faster"\n  Review\n    Smaller changes\n    Pairing\n  Tests\n    Fast suite\n    Flaky quarantine\n  Deploys\n    Preview builds\n    One-click rollback\n~ Smaller changes -- "helps" --> One-click rollback\n~ Fast suite -- "enables" --> Preview builds\n~ Flaky quarantine -- "protects" --> Fast suite',
+    )
+    const cards = [...svg.matchAll(/data-mm-kind="node"[^>]*><rect([^>]*)>/g)].map(([, attrs]) => {
+      const at = (name: string) => Number(new RegExp(`\\b${name}="([^"]*)"`).exec(attrs)?.[1])
+      return { x: at('x'), y: at('y'), w: at('width'), h: at('height') }
+    })
+    const tag =
+      /d="M(\S+) (\S+)H(\S+?)A(\S+) [^"]*?V([\d.-]+)A[^"]*"[^>]*\/><text[^>]*><tspan[^>]*>(?:helps|enables|protects)</g
+    const labels = [...svg.matchAll(tag)].map((found) => {
+      const [left, top, right, r, bottom] = found.slice(1).map(Number)
+      return { x: left - r, y: top, w: right - left + 2 * r, h: bottom + r - top }
+    })
+    expect(cards).toHaveLength(10)
+    expect(labels).toHaveLength(3)
+    for (const l of labels)
+      for (const c of cards)
+        expect(l.x < c.x + c.w && c.x < l.x + l.w && l.y < c.y + c.h && c.y < l.y + l.h).toBe(false)
+  })
+
   it('renders in the sketch look', async () => {
     const result = await render('---\nlook: sketch\n---\nmindmap "T"\n  A\n    B\n  C')
     expect(result.svg).not.toMatch(/NaN/)
@@ -199,6 +220,17 @@ describe('argue', () => {
     expect(result.kind).toBe('argue')
     expect(result.svg).toContain('An objection')
     expect(result.svg).not.toMatch(/NaN/)
+  })
+})
+
+describe('header color', () => {
+  it.each(['argue "Q" #C\n  + A', 'issues "Q" #C\n  A'])('outlines the root card: %s', async (source) => {
+    const outline = async (color: string) =>
+      /<path [^>]*stroke="([^"]*)" stroke-width="[^"]*"\/><text[^>]*><tspan[^>]*>Q</.exec(
+        (await render(source.replace(' #C', color))).svg,
+      )?.[1]
+    expect(await outline('')).toBeDefined()
+    expect(await outline(' #violet')).not.toBe(await outline(''))
   })
 })
 

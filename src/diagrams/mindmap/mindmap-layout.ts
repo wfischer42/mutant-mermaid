@@ -138,7 +138,7 @@ function measure({
 
 function reach({ item, u, style }: { item: Item; u: number; style: MindStyle }): void {
   item.lo = u
-  item.hi = u + item.w
+  item.hi = u + item.w + 10
   const next = u + item.w + at({ list: REACH[style], index: item.depth })
   for (const child of item.children) reach({ item: child, u: next, style })
 }
