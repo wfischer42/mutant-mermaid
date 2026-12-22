@@ -38,6 +38,57 @@ export function wrapEven({
   return kit.wrap(words, { ...style, max: hi })
 }
 
+const NOTE_SIZE = 12.5
+/** Space between a label and the note under it. */
+const NOTE_GAP = 2
+
+/** A label and the note under it, wrapped, with the size of the two together. */
+export function measureLabel({
+  kit,
+  text: words,
+  note,
+  style,
+  max,
+}: {
+  kit: TextKit
+  text: string
+  note?: string
+  style: { size: number; weight?: number }
+  max: number
+}): { lines: string[]; note: string[]; w: number; h: number } {
+  const small = { size: NOTE_SIZE }
+  const lines = wrapEven({ kit, text: words, style, max })
+  const under = note ? wrapEven({ kit, text: note, style: small, max }) : []
+  return {
+    lines,
+    note: under,
+    w: Math.max(
+      ...lines.map((l) => kit.width(l, style)),
+      ...under.map((l) => kit.width(l, small)),
+    ),
+    h:
+      lines.length * kit.lineHeight(style) +
+      (under.length ? NOTE_GAP + under.length * kit.lineHeight(small) : 0),
+  }
+}
+
+/** A label with its note under it in small `noteFill` text, the two centred together on `y`. */
+export function notedLabel({
+  note,
+  noteFill,
+  ...options
+}: LabelOptions & { note: string[]; noteFill: string }): string {
+  if (!note.length) return label(options)
+  const { kit, y, lines, size, weight } = options
+  const labelH = lines.length * kit.lineHeight({ size, weight })
+  const noteH = note.length * kit.lineHeight({ size: NOTE_SIZE })
+  const under = { lines: note, size: NOTE_SIZE, weight: undefined, fill: noteFill }
+  return (
+    label({ ...options, y: y - (noteH + NOTE_GAP) / 2 }) +
+    label({ ...options, ...under, y: y + (labelH + NOTE_GAP) / 2 })
+  )
+}
+
 export interface LabelOptions {
   kit: TextKit
   x: number

@@ -122,12 +122,18 @@ function isSeparator({ text, at }: { text: string; at: number }): boolean {
   return !(name && iconBody(name))
 }
 
-/** Splits at the first `: ` outside double quotes and icons, or returns null. */
-export function splitNote(text: string): [string, string] | null {
+/**
+ * Splits at the first `: ` outside double quotes and icons, or returns null. With `spaced`, the
+ * colon needs a space before it too, so `Budget: keep it low` stays whole.
+ */
+export function splitNote(
+  text: string,
+  { spaced = false }: { spaced?: boolean } = {},
+): [string, string] | null {
   let quoted = false
   for (let i = 0; i < text.length; i++) {
     if (text[i] === '"') quoted = !quoted
-    if (!quoted && isSeparator({ text, at: i })) {
+    if (!quoted && isSeparator({ text, at: i }) && (!spaced || /\s/.test(text[i - 1] ?? ''))) {
       return [text.slice(0, i).trimEnd(), text.slice(i + 1).trim()]
     }
   }

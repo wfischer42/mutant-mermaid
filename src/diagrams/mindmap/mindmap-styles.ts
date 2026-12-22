@@ -3,7 +3,7 @@ import { h } from '../../core/svg.ts'
 import type { Context } from '../../core/types.ts'
 import { corner, OUTLINE, type Tokens } from '../../theme/index.ts'
 import { elbow } from './canvas.ts'
-import { label } from './label.ts'
+import { notedLabel } from './label.ts'
 import type { MindStyle } from './mindmap.ts'
 import type { Item } from './mindmap-layout.ts'
 
@@ -71,9 +71,16 @@ function text({
   fill: string
   inset?: number
 }): string {
-  const font = { kit: ctx.text, size: item.fontSize, weight: item.weight, lines: item.lines }
-  if (inset === undefined) return label({ ...font, x: item.x + item.w / 2, y: mid(item), fill })
-  return label({
+  const font = {
+    kit: ctx.text,
+    size: item.fontSize,
+    weight: item.weight,
+    lines: item.lines,
+    note: item.note,
+    noteFill: ctx.tokens.muted,
+  }
+  if (inset === undefined) return notedLabel({ ...font, x: item.x + item.w / 2, y: mid(item), fill })
+  return notedLabel({
     ...font,
     x: item.side === 1 ? item.x + inset : item.x + item.w - inset,
     y: mid(item),

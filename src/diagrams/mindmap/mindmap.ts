@@ -22,6 +22,8 @@ import { walk } from './tidy.ts'
  */
 export interface MindNode {
   label: string
+  /** Small text under the label, from `Label : note`. */
+  note?: string
   /** From an `id=` option, for click lines; otherwise the label names it. */
   id?: string
   color?: string
@@ -53,6 +55,7 @@ export interface MindmapModel {
 function toMind(node: OutlineNode): MindNode {
   return {
     label: node.label,
+    note: node.note,
     id: node.attrs.id,
     color: node.color,
     line: node.line,
@@ -67,11 +70,17 @@ function normal(label: string): string {
     .trim()
 }
 
+/** Whether `ref` is a node's whole label, with or without its note. */
+function isNamed({ node, ref }: { node: MindNode; ref: string }): boolean {
+  const want = normal(ref)
+  return normal(node.label) === want || normal(`${node.label} ${node.note ?? ''}`) === want
+}
+
 /** Finds a node by its label: exactly, else the one node whose label contains the words. */
 export function findNode({ nodes, ref }: { nodes: MindNode[]; ref: string }): MindNode | undefined {
   const want = normal(ref)
   if (!want) return undefined
-  const exact = nodes.find((node) => normal(node.label) === want)
+  const exact = nodes.find((node) => isNamed({ node, ref }))
   if (exact) return exact
   const partial = nodes.filter((node) => normal(node.label).includes(want))
   return partial.length === 1 ? partial[0] : undefined
@@ -117,8 +126,8 @@ export function styleOf(value: string | undefined): MindStyle | undefined {
 
 function readLink({ line, nodes }: { line: Line; nodes: MindNode[] }): CrossLink | Diagnostic {
   const isName = (text: string) => {
-    const want = normal(unquoted(text.trim()))
-    return nodes.some((node) => normal(node.label) === want)
+    const ref = unquoted(text.trim())
+    return nodes.some((node) => isNamed({ node, ref }))
   }
   const parsed = parseLinkText(line.text.slice(1).trim(), isName)
   if (!parsed)
@@ -145,7 +154,7 @@ function isLink(value: CrossLink | Diagnostic): value is CrossLink {
 }
 
 export function parseMindmap(source: string): Parsed<MindmapModel> {
-  const outline = readOutline({ source, aside: (line) => line.startsWith('~') })
+  const outline = readOutline({ source, notes: true, aside: (line) => line.startsWith('~') })
   const { root: top, diagnostics } = rootOf({ outline, what: 'mindmap' })
   if (!top) return { model: null, diagnostics }
   const root = toMind(top)
@@ -186,7 +195,7 @@ mindmap "Trip to Japan" layout=right style=elbow  %% options go after the title
   🏯 Kyoto #coral                  %% a main branch; #color tints it and all under it
     Fushimi Inari
     Gion<br>at night               %% <br> breaks the line
-  Tokyo
+  Tokyo : three nights             %% small text under the label, after " : "
     Shibuya
 ~ Kyoto -- "day trip from" --> Tokyo  %% a labelled cross-link between two nodes
 ~ Shibuya --> Fushimi Inari           %% an unlabelled one
@@ -213,6 +222,9 @@ mindmap "Trip to Japan" layout=right style=elbow  %% options go after the title
   \`#color\` (palette name or hex) sets the color, \`!word\` is a flag and \`key=value\` an option;
   none of these show in the label. Any other \`#word\` stays in it: \`Ship by Q4 #launch\`.
   \`C# basics\` is safe too. Quote the label to keep a trailing \`!word\` or \`key=value\`.
+- **Notes:** \`Label : note\` puts the note under the label in small text, on any node or after the
+  topic's title (\`mindmap "Trip" : ten days\`). The colon needs a space on both sides: \`Budget: keep it low\` is all label. Quote the whole line to
+  keep a " : " in it. Links and ids go by the label alone.
 - **Emoji** at the start of a label are drawn as an icon before the words.
 - **Cross-links** are \`~\` lines, written anywhere (after the outline reads best). They link two
   existing nodes and never add one. Arrows: \`-->\` or \`->\`; \`<-->\` or \`<->\` for both ways.

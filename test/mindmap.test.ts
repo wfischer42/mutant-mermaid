@@ -123,9 +123,35 @@ describe('mindmap', () => {
     expect(diagnostics).toEqual([])
     expect(model?.links.map((l) => [l.from.label, l.to.label, l.label])).toEqual([
       ['Plan - B', 'X', ''],
-      ['X', 'Q3 : launch', ''],
+      ['X', 'Q3', ''],
       ['X', 'Plan - B', 'backs'],
     ])
+  })
+
+  it('reads " : " as a note, and leaves other colons in the label', () => {
+    const { model } = parseMindmap(
+      'mindmap "Trip" : ten days\n  Kyoto : four nights #coral\n  Budget: low\n  "Q3 : launch"\n  a[One : two]\n  root((Ideas)) : many',
+    )
+    expect([model?.root.label, model?.root.note]).toEqual(['Trip', 'ten days'])
+    expect(model?.root.children.map((c) => [c.label, c.note, c.color])).toEqual([
+      ['Kyoto', 'four nights', 'coral'],
+      ['Budget: low', undefined, undefined],
+      ['Q3 : launch', undefined, undefined],
+      ['One : two', undefined, undefined],
+      ['Ideas', 'many', undefined],
+    ])
+    const issue = parseIssues('issues "Q?"\n  Costs up : by 4% !key').model?.root.children[0]
+    expect(issue).toMatchObject({ label: 'Costs up', note: 'by 4%', key: true })
+    expect(parseArgue('argue "C"\n  + Cheap : very').model?.root.children[0].label).toBe(
+      'Cheap : very',
+    )
+  })
+
+  it.each(['cards', 'elbow', 'hairline', 'organic'])('draws notes in style=%s', async (style) => {
+    const { svg } = await render(`mindmap "Trip" style=${style}\n  Kyoto : four nights\n    Gion : tea`)
+    expect(svg).toContain('>four nights<')
+    expect(svg).toContain('>tea<')
+    expect(svg).not.toContain(' : ')
   })
 
   it('gives the root the header color and flags', () => {

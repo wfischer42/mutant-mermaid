@@ -1,7 +1,7 @@
 import type { Point } from '../../core/geometry.ts'
 import type { TextKit } from '../../core/text.ts'
 import { pick, type Swatch, swatchFor, type Tokens, WEIGHT } from '../../theme/index.ts'
-import { wrapEven } from './label.ts'
+import { measureLabel } from './label.ts'
 import type { MindLayout, MindNode, MindStyle } from './mindmap.ts'
 import { type Tidy, tidy, walk } from './tidy.ts'
 
@@ -12,6 +12,7 @@ export interface Item extends Tidy<Item> {
   side: 1 | -1
   swatch: Swatch
   lines: string[]
+  note: string[]
   fontSize: number
   weight: number
   w: number
@@ -97,9 +98,13 @@ function measure({
 }): Item {
   const font = at({ list: FONT, index: depth })
   const style = { size: font.size, weight: font.weight }
-  const lines = wrapEven({ kit: env.kit, text: node.label || ' ', style, max: font.max })
-  const textW = Math.max(...lines.map((l) => env.kit.width(l, style)))
-  const textH = lines.length * env.kit.lineHeight(style)
+  const words = measureLabel({
+    kit: env.kit,
+    text: node.label || ' ',
+    note: node.note,
+    style,
+    max: font.max,
+  })
   const pad = PAD[env.style]
   const padX = at({ list: pad.x, index: depth })
   const padY = at({ list: pad.y, index: depth })
@@ -108,12 +113,13 @@ function measure({
     depth,
     side,
     swatch,
-    lines,
+    lines: words.lines,
+    note: words.note,
     fontSize: font.size,
     weight: font.weight,
-    w: textW + padX * 2,
-    h: textH + padY * 2,
-    size: textH + padY * 2,
+    w: words.w + padX * 2,
+    h: words.h + padY * 2,
+    size: words.h + padY * 2,
     x: 0,
     y: 0,
     lo: 0,

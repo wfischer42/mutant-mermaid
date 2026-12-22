@@ -13,7 +13,7 @@ import {
   WEIGHT,
 } from '../../theme/index.ts'
 import { Bounds, elbow } from './canvas.ts'
-import { label, wrapEven } from './label.ts'
+import { measureLabel, notedLabel } from './label.ts'
 import { type OutlineNode, readOutline, rootOf } from './outline.ts'
 import { type Tidy, tidy, walk } from './tidy.ts'
 
@@ -33,6 +33,8 @@ import { type Tidy, tidy, walk } from './tidy.ts'
  */
 export interface IssueNode {
   label: string
+  /** Small text under the label, from `Label : note`. */
+  note?: string
   /** From an `id=` option, for click lines; otherwise the label names it. */
   id?: string
   color?: string
@@ -49,6 +51,7 @@ export interface IssuesModel {
 function toIssue(node: OutlineNode): IssueNode {
   return {
     label: node.label,
+    note: node.note,
     id: node.attrs.id,
     color: node.color,
     hypothesis: node.flags.has('hypothesis') || node.flags.has('h'),
@@ -59,7 +62,7 @@ function toIssue(node: OutlineNode): IssueNode {
 }
 
 export function parseIssues(source: string): Parsed<IssuesModel> {
-  const outline = readOutline({ source })
+  const outline = readOutline({ source, notes: true })
   const { root, diagnostics } = rootOf({ outline, what: 'issues' })
   if (!root) return { model: null, diagnostics }
   return { model: { root: toIssue(root) }, diagnostics }
@@ -70,6 +73,7 @@ interface Cell extends Tidy<Cell> {
   depth: number
   swatch: Swatch
   lines: string[]
+  note: string[]
   fontSize: number
   weight: number
   textW: number
@@ -111,18 +115,24 @@ function measure({
 }): Cell {
   const font = FONTS[Math.min(depth, FONTS.length - 1)]
   const style = { size: font.size, weight: node.key ? WEIGHT.title : font.weight }
-  const lines = wrapEven({ kit: ctx.text, text: node.label, style, max: font.max })
-  const textW = Math.max(...lines.map((l) => ctx.text.width(l, style)))
-  const hh = lines.length * ctx.text.lineHeight(style) + (depth === 0 ? 30 : 20)
+  const words = measureLabel({
+    kit: ctx.text,
+    text: node.label,
+    note: node.note,
+    style,
+    max: font.max,
+  })
+  const hh = words.h + (depth === 0 ? 30 : 20)
   const tokens = ctx.tokens
   return {
     node,
     depth,
     swatch,
-    lines,
+    lines: words.lines,
+    note: words.note,
     fontSize: style.size,
     weight: style.weight,
-    textW,
+    textW: words.w,
     w: 0,
     h: hh,
     size: hh,
@@ -218,11 +228,13 @@ function drawCell({ cell, ctx }: { cell: Cell; ctx: Context }): string {
       'stroke-width': strong ? OUTLINE.strong : OUTLINE.thin,
       'stroke-dasharray': cell.node.hypothesis ? '5 4' : undefined,
     }),
-    label({
+    notedLabel({
       kit,
       x: cell.depth === 0 ? cell.x + cell.w / 2 : cell.x + 14,
       y: cell.y + cell.h / 2,
       lines: cell.lines,
+      note: cell.note,
+      noteFill: tokens.muted,
       size: cell.fontSize,
       weight: cell.weight,
       fill: look.ink,
@@ -295,7 +307,7 @@ The question is the title. Each part is an indented line under the line it break
 issues "Why are profits falling?"
   Revenue is down              %% a top-level part, in its own color
     Fewer customers !hypothesis  %% dashed, with an H tag: a branch to test
-    Lower prices
+    Lower prices : down 8%     %% small text under the label, after " : "
   Costs are up #teal           %% #color tints it and everything under it
     Variable costs !key        %% bold, with a strong outline: what matters most
 \`\`\`
@@ -308,6 +320,8 @@ issues "Why are profits falling?"
   column as wide as its widest card, so keep labels short. Three or four levels is plenty.
 - **Flags** go at the end of a line: \`!hypothesis\` (or \`!h\`) marks a branch to test; \`!key\` marks
   the one that matters most. A line can have both. Other \`!words\` are ignored.
+- **Notes:** \`Label : note\` puts the note under the label in small text; good for a number or the
+  evidence. The colon needs a space on both sides. Quote the whole line to keep a " : " in it.
 - **Colors:** each top-level part takes the next theme color in turn, and everything under it
   shares that color. \`#name\` or \`#hex\` at the end of a line sets it for that node and everything
   under it. Names: red, coral, orange, amber, yellow, lime, green, moss, teal, cyan, sky, blue,

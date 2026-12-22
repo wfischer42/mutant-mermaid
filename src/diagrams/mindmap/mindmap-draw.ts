@@ -15,7 +15,7 @@ import { h } from '../../core/svg.ts'
 import type { Context, Drawing } from '../../core/types.ts'
 import { corner, OUTLINE, WEIGHT } from '../../theme/index.ts'
 import { Bounds } from './canvas.ts'
-import { label } from './label.ts'
+import { label, notedLabel } from './label.ts'
 import type { CrossLink, MindmapModel } from './mindmap.ts'
 import { layoutOf, styleOf } from './mindmap.ts'
 import {
@@ -80,18 +80,25 @@ function branchPath({
 
 function drawLabel({ item, ctx }: { item: Item; ctx: Context }): string {
   const { tokens, text: kit } = ctx
-  const font = { kit, size: item.fontSize, weight: item.weight, lines: item.lines }
+  const font = {
+    kit,
+    size: item.fontSize,
+    weight: item.weight,
+    lines: item.lines,
+    note: item.note,
+    noteFill: item.depth === 0 ? tokens.bg : tokens.muted,
+  }
   if (item.depth <= 1)
-    return label({
+    return notedLabel({
       ...font,
       x: item.x + item.w / 2,
       y: item.y + item.h / 2,
       fill: item.depth === 0 ? tokens.bg : tokens.fg,
     })
-  return label({
+  return notedLabel({
     ...font,
     x: item.side === 1 ? item.x + 4 : item.x + item.w - 4,
-    y: item.y + (item.lines.length * kit.lineHeight(font)) / 2 + 2,
+    y: item.y + item.h / 2 - 2,
     fill: tokens.fg,
     anchor: item.side === 1 ? 'start' : 'end',
   })

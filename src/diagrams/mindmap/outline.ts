@@ -5,6 +5,7 @@ import {
   type Line,
   labeled,
   readLines,
+  splitNote,
   type TreeNode,
   unquote,
 } from '../../core/parse.ts'
@@ -16,6 +17,8 @@ import {
  */
 export interface OutlineNode {
   label: string
+  /** The words after ` : `, when the caller reads `notes`. */
+  note?: string
   color?: string
   flags: Set<string>
   attrs: Record<string, string>
@@ -27,6 +30,7 @@ export interface OutlineNode {
 
 export interface Outline {
   title: string
+  note?: string
   /** The header's `#color`, for the root when the title is the root. */
   color?: string
   attrs: Record<string, string>
@@ -46,8 +50,8 @@ const SHAPES: [string, string][] = [
   [')', '('],
 ]
 
-/** `id[Label]`, `root((Label))`, `id{{Label}}` and the other Mermaid shapes become `Label`. */
-export function stripShape(text: string): string {
+/** The label inside a Mermaid shape such as `id[Label]`, or null when `text` isn't one. */
+function shapeLabel(text: string): string | null {
   const id = /^[\w-]*/.exec(text)?.[0] ?? ''
   const rest = text.slice(id.length)
   for (const [open, close] of SHAPES) {
@@ -55,7 +59,19 @@ export function stripShape(text: string): string {
     if (rest.startsWith(open) && rest.endsWith(close))
       return tidyLabel(rest.slice(open.length, rest.length - close.length))
   }
-  return tidyLabel(text)
+  return null
+}
+
+/** `id[Label]`, `root((Label))`, `id{{Label}}` and the other Mermaid shapes become `Label`. */
+export function stripShape(text: string): string {
+  return shapeLabel(text) ?? tidyLabel(text)
+}
+
+/** Splits `Label : note`. A colon inside quotes or a Mermaid shape is part of the label. */
+function withNote(raw: string): { label: string; note?: string } {
+  const split = shapeLabel(raw) === null ? splitNote(raw, { spaced: true }) : null
+  if (!split?.[0] || !split[1]) return { label: stripShape(raw) }
+  return { label: stripShape(split[0]), note: tidyLabel(split[1]) }
 }
 
 /** Unquotes, drops Mermaid's markdown backticks and turns `<br>` into a line break. */
@@ -66,16 +82,21 @@ function tidyLabel(text: string): string {
 }
 
 /** A node's label and trailing attributes, with Mermaid decorations removed. */
-export function cleanLabel(text: string): {
+export function cleanLabel(
+  text: string,
+  { notes = false }: { notes?: boolean } = {},
+): {
   label: string
+  note?: string
   color?: string
   flags: Set<string>
   attrs: Record<string, string>
 } {
   const iconless = text.replace(/\s*::icon\([^)]*\)/g, '')
-  const { label, color, flags, attrs } = labeled(iconless)
-  const classless = label.replace(/:::[\w-]+(?:\s+[\w-]+)*\s*$/, '')
-  return { label: stripShape(classless), color, flags, attrs }
+  const { label, raw, color, flags, attrs } = labeled(iconless)
+  const classless = (notes ? raw : label).replace(/:::[\w-]+(?:\s+[\w-]+)*\s*$/, '')
+  const words = notes ? withNote(classless) : { label: stripShape(classless) }
+  return { ...words, color, flags, attrs }
 }
 
 /** Mermaid lines that decorate the node above them rather than adding one. */
@@ -83,7 +104,15 @@ function isDecoration(text: string): boolean {
   return /^::icon\(/.test(text) || /^:::/.test(text)
 }
 
-function toNode({ tree, mark }: { tree: TreeNode; mark?: RegExp }): OutlineNode {
+function toNode({
+  tree,
+  mark,
+  notes,
+}: {
+  tree: TreeNode
+  mark?: RegExp
+  notes?: boolean
+}): OutlineNode {
   let text = tree.line.text
   let found: string | undefined
   const m = mark?.exec(text)
@@ -91,26 +120,28 @@ function toNode({ tree, mark }: { tree: TreeNode; mark?: RegExp }): OutlineNode 
     found = m[1]
     text = text.slice(m[0].length)
   }
-  const clean = cleanLabel(text)
+  const clean = cleanLabel(text, { notes })
   return {
     ...clean,
     mark: found,
     line: tree.line.no,
-    children: tree.children.map((child) => toNode({ tree: child, mark })),
+    children: tree.children.map((child) => toNode({ tree: child, mark, notes })),
   }
 }
 
 /**
  * Reads the header and the outline below it. `mark` captures a leading marker (group 1) on every
- * node; `aside` claims lines that aren't nodes.
+ * node; `aside` claims lines that aren't nodes; `notes` reads `Label : note`.
  */
 export function readOutline({
   source,
   mark,
   aside,
+  notes,
 }: {
   source: string
   mark?: RegExp
+  notes?: boolean
   aside?: (text: string) => boolean
 }): Outline {
   const [first, ...rest] = readLines(source)
@@ -123,13 +154,17 @@ export function readOutline({
     if (aside?.(line.text)) asides.push(line)
     else lines.push(line)
   }
+  const { label: title, note }: { label: string; note?: string } = notes
+    ? withNote(head.raw)
+    : { label: stripShape(head.label) }
   return {
-    title: stripShape(head.label),
+    title,
+    note,
     color: head.color,
     attrs: head.attrs,
     flags: head.flags,
     headerLine: first?.no ?? 1,
-    roots: indentTree(lines).map((tree) => toNode({ tree, mark })),
+    roots: indentTree(lines).map((tree) => toNode({ tree, mark, notes })),
     asides,
   }
 }
@@ -142,10 +177,10 @@ export function rootOf({ outline, what }: { outline: Outline; what: string }): {
   root: OutlineNode | null
   diagnostics: Diagnostic[]
 } {
-  const { title, color, flags, roots, headerLine } = outline
+  const { title, note, color, flags, roots, headerLine } = outline
   if (title)
     return {
-      root: { label: title, color, flags, attrs: {}, line: headerLine, children: roots },
+      root: { label: title, note, color, flags, attrs: {}, line: headerLine, children: roots },
       diagnostics: [],
     }
   const [first, ...others] = roots
