@@ -94,18 +94,18 @@ function nodes(tokens: Tokens): Record<string, unknown> {
   const second = category({ tokens, index: 1 })
   const third = category({ tokens, index: 2 })
   return {
-    primaryColor: accent.fill,
+    primaryColor: tokens.surface,
     primaryTextColor: tokens.fg,
     primaryBorderColor: accent.stroke,
-    secondaryColor: second.fill,
+    secondaryColor: second.soft,
     secondaryTextColor: tokens.fg,
     secondaryBorderColor: second.stroke,
-    tertiaryColor: third.fill,
+    tertiaryColor: third.soft,
     tertiaryTextColor: tokens.fg,
     tertiaryBorderColor: third.stroke,
-    mainBkg: accent.fill,
-    secondBkg: second.fill,
-    nodeBkg: accent.fill,
+    mainBkg: tokens.surface,
+    secondBkg: second.soft,
+    nodeBkg: tokens.surface,
     nodeBorder: accent.stroke,
     nodeTextColor: accent.ink,
     border1: accent.stroke,
@@ -117,10 +117,10 @@ function nodes(tokens: Tokens): Record<string, unknown> {
 function notes(tokens: Tokens): Record<string, string> {
   const { semantic } = tokens
   return {
-    noteBkgColor: semantic.caution.fill,
+    noteBkgColor: semantic.caution.soft,
     noteTextColor: semantic.caution.ink,
     noteBorderColor: semantic.caution.stroke,
-    errorBkgColor: semantic.negative.fill,
+    errorBkgColor: semantic.negative.soft,
     errorTextColor: semantic.negative.ink,
   }
 }
@@ -129,7 +129,7 @@ function sequence(tokens: Tokens): Record<string, string> {
   const { accent } = tokens
   const active = category({ tokens, index: 1 })
   return {
-    actorBkg: accent.fill,
+    actorBkg: accent.soft,
     actorBorder: accent.stroke,
     actorTextColor: accent.ink,
     actorLineColor: tokens.faint,
@@ -142,7 +142,7 @@ function sequence(tokens: Tokens): Record<string, string> {
     activationBkgColor: active.soft,
     activationBorderColor: active.stroke,
     sequenceNumberColor: tokens.bg,
-    personBkg: accent.fill,
+    personBkg: accent.soft,
     personBorder: accent.stroke,
   }
 }
@@ -151,11 +151,11 @@ function classAndState(tokens: Tokens): Record<string, string> {
   const { accent } = tokens
   return {
     classText: accent.ink,
-    stateBkg: accent.fill,
+    stateBkg: tokens.surface,
     stateLabelColor: accent.ink,
     labelBackgroundColor: tokens.bg,
     compositeBackground: tokens.sunken,
-    compositeTitleBackground: accent.fill,
+    compositeTitleBackground: accent.soft,
     compositeBorder: tokens.border,
     altBackground: tokens.surface,
     innerEndBackground: tokens.fg,
@@ -244,7 +244,7 @@ function git(tokens: Tokens): Record<string, string> {
   return {
     branchLabelColor: tokens.dark ? tokens.bg : tokens.surface,
     tagLabelColor: tokens.fg,
-    tagLabelBackground: tokens.semantic.caution.fill,
+    tagLabelBackground: tokens.semantic.caution.soft,
     tagLabelBorder: tokens.semantic.caution.stroke,
     tagLabelFontSize: '11px',
     commitLabelColor: tokens.muted,
@@ -294,7 +294,7 @@ function usecase(tokens: Tokens): Record<string, string> {
   return {
     usecaseActorBkg: tokens.surface,
     usecaseActorBorder: tokens.muted,
-    usecaseBkg: accent.fill,
+    usecaseBkg: tokens.surface,
     usecaseBorder: accent.stroke,
     usecaseBoundaryBkg: tokens.sunken,
     usecaseBoundaryBorder: tokens.border,
@@ -348,7 +348,7 @@ function packet(tokens: Tokens): Record<string, string> {
     titleFontSize: '16px',
     blockStrokeColor: accent.stroke,
     blockStrokeWidth: '1.5',
-    blockFillColor: accent.fill,
+    blockFillColor: tokens.surface,
   }
 }
 
@@ -376,7 +376,7 @@ function treeView(tokens: Tokens): Record<string, string> {
     lineColor: tokens.faint,
     iconColor: tokens.muted,
     descriptionColor: tokens.muted,
-    highlightBg: tokens.accent.fill,
+    highlightBg: tokens.accent.soft,
     highlightStroke: tokens.accent.stroke,
   }
 }
@@ -424,10 +424,10 @@ function railroad(tokens: Tokens): Record<string, unknown> {
   return {
     fontFamily: tokens.font.family,
     fontSize: MERMAID_FONT_SIZE,
-    terminalFill: terminal.fill,
+    terminalFill: terminal.soft,
     terminalStroke: terminal.stroke,
     terminalTextColor: terminal.ink,
-    nonTerminalFill: accent.fill,
+    nonTerminalFill: accent.soft,
     nonTerminalStroke: accent.stroke,
     nonTerminalTextColor: accent.ink,
     lineColor: tokens.muted,
@@ -436,7 +436,7 @@ function railroad(tokens: Tokens): Record<string, unknown> {
     commentFill: tokens.sunken,
     commentStroke: tokens.border,
     commentTextColor: tokens.muted,
-    specialFill: semantic.caution.fill,
+    specialFill: semantic.caution.soft,
     specialStroke: semantic.caution.stroke,
     ruleNameColor: tokens.fg,
   }
@@ -485,7 +485,7 @@ function c4(tokens: Tokens): Record<string, unknown> {
   const more = ['container_queue', 'component', 'component_db', 'component_queue']
   for (const kind of [...kinds, ...more]) {
     const sw = kind === 'person' ? tokens.accent : category({ tokens, index: 2 })
-    out[`${kind}_bg_color`] = sw.fill
+    out[`${kind}_bg_color`] = kind === 'person' ? sw.soft : tokens.surface
     out[`${kind}_border_color`] = sw.stroke
     out[`external_${kind}_bg_color`] = tokens.sunken
     out[`external_${kind}_border_color`] = tokens.faint
@@ -553,6 +553,7 @@ function chartCSS(tokens: Tokens): string[] {
     `.venn-intersection text { fill: ${tokens.muted} !important; }`,
     `.node-icon-text > div { color: ${tokens.fg} !important; }`,
     `svg rect[width="80"][height="80"] { fill: ${accent.soft} !important; }`,
+    `.node[id*="-entity-"] > .outer-path > path:first-child { fill: ${accent.soft}; }`,
     `.commit-label { fill: ${tokens.muted} !important; }`,
     `.tag-label { fill: ${tokens.fg} !important; }`,
     `.kanban-label, .kanban-label tspan { fill: ${tokens.fg} !important; }`,
@@ -564,7 +565,7 @@ function chartCSS(tokens: Tokens): string[] {
     `.items line[stroke="lightblue"] { stroke: ${semantic.balancing.soft} !important; }`,
     `.treemapLabel { fill: ${tokens.fg} !important; }`,
     `.treemapValue { fill: ${tokens.muted} !important; }`,
-    `.ishikawa .ishikawa-head { fill: ${semantic.negative.fill}; stroke: ${semantic.negative.stroke}; }`,
+    `.ishikawa .ishikawa-head { fill: ${semantic.negative.soft}; stroke: ${semantic.negative.stroke}; }`,
     `.ishikawa .ishikawa-head-label { fill: ${semantic.negative.ink}; }`,
     `.ishikawa .ishikawa-label-box { fill: ${tokens.surface}; stroke: ${tokens.border}; }`,
     '.usecase-element .label text { text-anchor: middle; }',
@@ -579,7 +580,7 @@ function journeyCSS(tokens: Tokens): string[] {
   const rules = [
     `line[stroke="black"] { stroke: ${tokens.faint} !important; stroke-width: 2px; }`,
     `marker[id$="-arrowhead"] path { fill: ${tokens.faint}; }`,
-    `.face { fill: ${caution.fill} !important; stroke: ${caution.stroke} !important; }`,
+    `.face { fill: ${caution.soft} !important; stroke: ${caution.stroke} !important; }`,
     `.mouth { stroke: ${caution.strong} !important; fill: ${caution.strong}; }`,
     `.task-line { stroke: ${tokens.border} !important; }`,
     `circle[class^="actor-"] { stroke: ${tokens.bg} !important; stroke-width: 2px; }`,

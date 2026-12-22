@@ -133,7 +133,10 @@ export function depthOf({ model, id }: { model: FlowModel; id: string }): number
   return depth
 }
 
-/** A frame: a quiet neutral panel, a step deeper per level of nesting, or a tint of its color. */
+/**
+ * A frame: a quiet neutral panel, or its color as a pale one with no outline, as timelines
+ * tint their sections. Each level of nesting is a step deeper.
+ */
 export function clusterPaint({
   sw,
   depth,
@@ -150,12 +153,11 @@ export function clusterPaint({
       ink: tokens.fg,
       width: 1,
     }
-  const fill = depth
-    ? mix({ from: sw.fill, to: sw.soft, amount: Math.min(0.75, 0.4 * depth) })
-    : sw.fill
+  const pale = tokens.dark ? mix({ from: tokens.bg, to: sw.fill, amount: 0.7 }) : sw.fill
+  const fill = mix({ from: pale, to: sw.soft, amount: Math.min(0.75, 0.4 * depth) })
   return {
     fill,
-    stroke: mix({ from: fill, to: sw.stroke, amount: tokens.dark ? 0.35 : 0.3 }),
+    stroke: fill,
     ink: sw.ink,
     width: 1,
   }
@@ -181,16 +183,11 @@ function rolePaint({
   if (SOLID.has(node.shape))
     return { fill: tokens.fg, stroke: tokens.fg, ink: tokens.bg, width: 1.5 }
   if (node.shape === 'note')
-    return {
-      fill: c.fill,
-      stroke: mix({ from: c.fill, to: c.stroke, amount: 0.6 }),
-      ink: c.ink,
-      width: 1,
-    }
+    return { fill: c.soft, stroke: c.stroke, ink: c.ink, width: OUTLINE.thin }
   if (node.shape === 'diamond' || node.shape === 'choice')
-    return { fill: c.fill, stroke: c.stroke, ink: c.ink, width: OUTLINE.thin }
+    return { fill: c.soft, stroke: c.stroke, ink: c.ink, width: OUTLINE.thin }
   if (TERMINALS.has(node.shape))
-    return { fill: a.fill, stroke: a.stroke, ink: a.ink, width: OUTLINE.thin }
+    return { fill: a.soft, stroke: a.stroke, ink: a.ink, width: OUTLINE.thin }
   return {
     fill: tokens.surface,
     stroke: outlineOf(tokens),

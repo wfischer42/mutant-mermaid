@@ -59,7 +59,9 @@ source text ──► frontmatter ──► keyword ──► DiagramType.parse 
   them. Timelines tint sections and eras, where the color links a band to its items.
 - **Color carries structure.** Use one swatch per top-level group or category, from
   `pick({ tokens, index })`. Within a swatch:
-  - large areas take `fill` or `soft`;
+  - a panel behind other things takes `fill`, with no outline;
+  - the few items that stand out (a period, a bar, a decision) take `soft` with a `stroke` outline;
+  - the rest are `surface` cards with a `stroke` outline. Timelines are the reference;
   - lines take `stroke`;
   - emphasis and arrowheads take `strong`;
   - text on a fill takes `ink`.

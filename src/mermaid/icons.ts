@@ -42,7 +42,7 @@ export function architecturePack({ names, tokens }: { names: string[]; tokens: T
   icons: { prefix: string; width: number; height: number; icons: Record<string, { body: string }> }
 } {
   const { accent } = tokens
-  const tile = `<rect x="0.5" y="0.5" width="23" height="23" rx="5" fill="${accent.fill}" stroke="${accent.stroke}" stroke-width="0.6"/>`
+  const tile = `<rect x="0.5" y="0.5" width="23" height="23" rx="5" fill="${accent.soft}" stroke="${accent.stroke}" stroke-width="0.6"/>`
   const glyph = (name: string) =>
     `<g color="${accent.ink}" transform="translate(5 5) scale(0.5833)">${iconBody(name)}</g>`
   const icons = Object.fromEntries(names.map((name) => [name, { body: tile + glyph(name) }]))
