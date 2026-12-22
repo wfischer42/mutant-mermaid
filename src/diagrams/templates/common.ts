@@ -30,7 +30,7 @@ export const TITLE = 20
 export interface Head {
   keyword: string
   title: string
-  /** Words after the title that aren't attributes, such as the poles of a spectrum. */
+  /** Words after the title that aren't attributes. */
   rest: string
   attrs: Record<string, string>
   flags: Set<string>

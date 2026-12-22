@@ -45,7 +45,7 @@ describe('parse helpers', () => {
   })
 
   it('reads frontmatter and keeps line numbers', () => {
-    const { values, body } = frontmatter('---\ntheme: dusk\nlook: sketch\n---\npyramid\n  A')
+    const { values, body } = frontmatter('---\ntheme: dusk\nlook: sketch\n---\nlayers\n  A')
     expect(values).toEqual({ theme: 'dusk', look: 'sketch' })
     expect(readLines(body)[0].no).toBe(5)
   })
@@ -84,17 +84,17 @@ describe('headingCss', () => {
 })
 
 describe('render', () => {
-  it('renders a pyramid deterministically', async () => {
-    const source = 'pyramid "Needs"\n  Top\n  Middle\n  Bottom'
+  it('renders a layer stack deterministically', async () => {
+    const source = 'layers "Needs"\n  Top\n  Middle\n  Bottom'
     const a = await render(source)
     const b = await render(source)
     expect(a.svg).toBe(b.svg)
     expect(a.svg).toContain('<svg')
-    expect(a.kind).toBe('pyramid')
+    expect(a.kind).toBe('layers')
   })
 
   it('says what is wrong, with a line number', async () => {
-    const result = await tryRender('pyramid "Empty"')
+    const result = await tryRender('layers "Empty"')
     expect('error' in result && result.error).toMatch(/line 1/)
     const unknown = await tryRender('nonsense\n  a')
     expect('error' in unknown && unknown.error).toMatch(/No diagram type called "nonsense"/)

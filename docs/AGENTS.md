@@ -6,24 +6,24 @@ How to turn a concept, or a person's notes, into a diagram.
 
 | The idea is… | Use |
 |---|---|
-| A hierarchy with a base (needs, priorities, a value chain) | `pyramid` (`funnel` if it narrows as it goes down) |
-| Stages that repeat | `cycle`; `flywheel` if each turn feeds the next |
-| A stack of layers that build on each other | `layers`, or `layers style=onion` for nested scopes |
-| Items rated on two axes | `matrix` |
-| A fixed set of named boxes (SWOT, lean canvas, retro) | `canvas` / `swot` |
-| Options or states side by side | `compare` / `before-after` |
-| Positions between two extremes | `spectrum` |
-| Free-form notes branching from one topic | `mindmap` |
-| A decision with pros and cons | `argue` |
-| A question broken into parts | `tree` |
 | Things that influence each other, with feedback | `cld` |
 | Quantities that accumulate and drain | `stockflow` |
-| Things over time, at any scale | `timeline` (add `length=wide` for many events, `TD` for vertical) |
-| A process with decisions | `flowchart` |
+| A process with decisions, or parts that connect | `flowchart` |
 | A lifecycle | `stateDiagram-v2` |
-| A screen, page or dialog to sketch | `wireframe` (`device=phone`, `tablet` or `browser`) |
 | Messages between parties | `sequenceDiagram` (rendered by Mermaid) |
-| Data model, classes, a schedule, proportions, flows of quantity | Mermaid `erDiagram`, `classDiagram`, `gantt`, `pie`, `sankey-beta` |
+| Things over time, at any scale | `timeline` (add `length=wide` for many events, `TD` for vertical) |
+| Data model, classes, a schedule, proportions, amounts that split or drop off | Mermaid `erDiagram`, `classDiagram`, `gantt`, `pie`, `sankey-beta` |
+| A question broken into parts | `tree` |
+| A decision with pros and cons | `argue` |
+| Free-form notes branching from one topic | `mindmap` |
+| Layers that rest on each other, or scopes that contain each other | `layers`, or `layers style=onion` for containment |
+| Items rated on two axes | `matrix`, with points placed at `@ x,y` |
+| The same steps repeating in a fixed order | `cycle` |
+| Options or states side by side | `compare` / `before-after` |
+| A screen, page or dialog to sketch | `wireframe` (`device=phone`, `tablet` or `browser`) |
+
+Position, links and containment must say something true about the idea. If the shape would only
+hold a list (ranked tiers, named boxes, a row between two poles), write a list or a table instead.
 
 If you're not sure of a type's syntax, copy the closest file in `examples/<family>/` and edit it.
 
@@ -41,8 +41,8 @@ A diagram earns its place when the reader gets its point in a few seconds. Befor
   | `flowchart`, `stateDiagram-v2` | 5–10 steps | 15 steps |
   | `mindmap`, `tree` | 3–5 branches, 15–20 leaves | 30 leaves |
   | `timeline` | 6–12 events | 20 events, or `length=wide` |
-  | `pyramid`, `cycle`, `layers`, `spectrum` | 3–6 items | 7 items |
-  | `matrix`, `canvas`, `compare` | 2–4 items per cell or box | 6 per cell |
+  | `cycle`, `layers` | 3–6 items | 7 items |
+  | `matrix`, `compare` | 2–4 items per cell or box | 6 per cell |
 
 - **Fewer diagrams, used well.** In a reply, show a diagram where the shape is the point (a loop,
   a hierarchy, a sequence), not for every paragraph. Two or three in one answer at most; a series

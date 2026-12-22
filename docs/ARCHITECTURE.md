@@ -47,7 +47,7 @@ source text ──► frontmatter ──► keyword ──► DiagramType.parse 
 
 ## Design principles
 
-- **Shape follows meaning.** Things that are geometric in meaning stay crisp: pyramids, matrices,
+- **Shape follows meaning.** Things that are geometric in meaning stay crisp: matrices,
   layer stacks, timelines and grids. Things that are organic in meaning get curves: mind map
   links, feedback loops, flows. "Organic" is a tool, not the goal.
 - **Looks.** `clean` is the default: precise, no jitter. `sketch` adds seeded hand-made variation and

@@ -1,4 +1,4 @@
-import { arrowHead, type Point, polar, roundedRect } from '../../core/geometry.ts'
+import { arrowHead, type Point, polar } from '../../core/geometry.ts'
 import { type Diagnostic, readLines } from '../../core/parse.ts'
 import { g, h, n } from '../../core/svg.ts'
 import { balance } from '../../core/text.ts'
@@ -25,14 +25,12 @@ import {
  *     Check : compare results to the plan
  *     Act : adopt, adapt or abandon
  *
- * `flywheel` draws the same stages as pills on a heavy wheel around one hub label, given with
- * `center="Growth"` in the header or a `center Growth` line.
+ * `center="Growth"` in the header or a `center Growth` line labels the middle.
  */
 export interface CycleModel {
   title: string
   stages: Item[]
   center?: string
-  flywheel: boolean
   numbered: boolean
 }
 
@@ -59,14 +57,12 @@ export function parseCycle(source: string): Parsed<CycleModel> {
       message: 'A cycle reads best with 3–8 stages; consider grouping some.',
       severity: 'warning',
     })
-  const flywheel = head.keyword === 'flywheel'
   return {
     model: {
       title: head.title,
       stages,
       center,
-      flywheel,
-      numbered: head.flags.has('numbered') || (!flywheel && !head.flags.has('plain')),
+      numbered: !head.flags.has('plain'),
     },
     diagnostics,
   }
@@ -92,21 +88,19 @@ function reach({ w, h: height, angle }: { w: number; h: number; angle: number })
   return (w / 2) * Math.abs(Math.cos(angle)) + (height / 2) * Math.abs(Math.sin(angle))
 }
 
-/** Stage boxes: pills for a flywheel, equal circles (as their bounding squares) for a cycle. */
+/** Stage boxes: equal circles, as their bounding squares. */
 function measure({ model, ctx }: { model: CycleModel; ctx: Context }): Box[] {
   const kit = ctx.text
   const style = { size: STAGE, weight: WEIGHT.body }
   const raw = model.stages.map((item, i) => {
-    const lines = balance({ kit, text: item.label, style, max: model.flywheel ? 130 : 92 })
+    const lines = balance({ kit, text: item.label, style, max: 92 })
     const textW = Math.max(...lines.map((l) => kit.width(l, style)))
     const textH = blockHeight({ kit, count: lines.length, size: STAGE })
     const own = item.color && swatchFor({ tokens: ctx.tokens, color: item.color })
     const swatch = own || ctx.tokens.accent
-    if (model.flywheel) return { item, swatch, lines, w: textW + 34, h: textH + 22 }
     const r = Math.hypot(textW / 2, textH / 2) + 11
     return { item, swatch, lines, w: r * 2, h: r * 2 }
   })
-  if (model.flywheel) return raw
   const radius = Math.min(70, Math.max(44, ...raw.map((s) => s.w / 2)))
   return raw.map((s) => ({ ...s, w: radius * 2, h: radius * 2 }))
 }
@@ -119,7 +113,7 @@ interface Hub {
 
 function hubLabel({ model, ctx }: { model: CycleModel; ctx: Context }): Hub {
   const kit = ctx.text
-  const size = model.flywheel ? 17 : 15
+  const size = 15
   const style = { size, weight: WEIGHT.title }
   if (!model.center) return { lines: [], size, need: 0 }
   const lines = balance({ kit, text: model.center, style, max: 120 })
@@ -136,12 +130,12 @@ export function renderCycle(model: CycleModel, ctx: Context): Drawing {
   const boxes = measure({ model, ctx })
   const angles = boxes.map((_, i) => -Math.PI / 2 + (i / count) * Math.PI * 2)
   const step = Math.sin(Math.PI / count)
-  const spacing = model.flywheel ? 50 : 62
+  const spacing = 62
   const hubText = hubLabel({ model, ctx })
   const intrusion = Math.max(...boxes.map((b, i) => reach({ ...b, angle: angles[i] })))
-  const gap = model.flywheel ? 34 : 26
+  const gap = 26
   const ring = Math.max(
-    model.flywheel ? 150 : 118,
+    118,
     hubText.need + intrusion + gap,
     ...boxes.map((b, i) => {
       const next = boxes[(i + 1) % count]
@@ -167,33 +161,12 @@ export function renderCycle(model: CycleModel, ctx: Context): Drawing {
     'stroke-linecap': 'round',
   })
   const back = [
-    model.flywheel ? wheel({ ctx, nodes, ring }) : track,
+    track,
     ...nodes.map((node, i) => link({ ctx, model, from: node, to: nodes[(i + 1) % count], ring })),
     hub({ ctx, model, label: hubText, radius: ring - intrusion - gap }),
   ]
   const front = nodes.map((node, i) => stage({ ctx, model, node, index: i, bounds }))
   return frame({ ctx, title: model.title, body: g({}, ...back, ...front), bounds })
-}
-
-/** The flywheel's heavy rim that the stages ride on. */
-function wheel({ ctx, nodes, ring }: { ctx: Context; nodes: Node[]; ring: number }): string {
-  const { tokens } = ctx
-  const band = Math.max(26, Math.min(...nodes.map((nd) => nd.h)) * 0.75)
-  const edge = (r: number) =>
-    h('circle', { cx: 0, cy: 0, r, fill: 'none', stroke: tokens.border, 'stroke-width': 1 })
-  return g(
-    {},
-    h('circle', {
-      cx: 0,
-      cy: 0,
-      r: ring,
-      fill: 'none',
-      stroke: tokens.accent.fill,
-      'stroke-width': band,
-    }),
-    edge(ring + band / 2),
-    edge(ring - band / 2),
-  )
 }
 
 /** The curved arrow along the ring from one stage to the next. */
@@ -216,30 +189,29 @@ function link({
   const start = from.angle + (reach({ ...from, angle: mid }) + 9) / ring
   const end = from.angle + span - (reach({ ...to, angle: mid }) + 9) / ring
   if (end - start < 0.05) return ''
-  const size = model.flywheel ? 13 : 11
+  const size = 11
   const lineEnd = end - (size * 0.55) / ring
   const a = polar({ cx: 0, cy: 0, r: ring, angle: start })
   const b = polar({ cx: 0, cy: 0, r: ring, angle: lineEnd })
   const tip = polar({ cx: 0, cy: 0, r: ring, angle: end })
   const large = lineEnd - start > Math.PI ? 1 : 0
-  const stroke = model.flywheel ? tokens.accent.strong : from.swatch.stroke
   return g(
     {},
     h('path', {
       d: `M${n(a.x)} ${n(a.y)}A${n(ring)} ${n(ring)} 0 ${large} 1 ${n(b.x)} ${n(b.y)}`,
       fill: 'none',
-      stroke,
-      'stroke-width': model.flywheel ? 4.5 : 3,
+      stroke: from.swatch.stroke,
+      'stroke-width': 3,
       'stroke-linecap': 'round',
     }),
     h('path', {
       d: arrowHead({ tip, angle: end + Math.PI / 2, size }),
-      fill: model.flywheel ? tokens.accent.strong : from.swatch.strong,
+      fill: from.swatch.strong,
     }),
   )
 }
 
-/** The label in the middle: a plain disc for a cycle, the accent hub for a flywheel. */
+/** The label in the middle, on a plain disc. */
 function hub({
   ctx,
   model,
@@ -253,30 +225,17 @@ function hub({
 }): string {
   const { tokens } = ctx
   if (!model.center) return ''
-  const disc = model.flywheel ? radius : Math.min(radius, label.need + 6)
-  const inner = model.flywheel
-    ? h('circle', {
-        cx: 0,
-        cy: 0,
-        r: disc - 7,
-        fill: 'none',
-        stroke: tokens.accent.stroke,
-        'stroke-width': 1.2,
-        'stroke-dasharray': '1 6',
-        'stroke-linecap': 'round',
-      })
-    : ''
+  const disc = Math.min(radius, label.need + 6)
   return g(
     {},
     h('circle', {
       cx: 0,
       cy: 0,
       r: disc,
-      fill: model.flywheel ? tokens.accent.fill : tokens.surface,
-      stroke: model.flywheel ? tokens.accent.stroke : tokens.border,
-      'stroke-width': model.flywheel ? OUTLINE.strong : OUTLINE.thin,
+      fill: tokens.surface,
+      stroke: tokens.border,
+      'stroke-width': OUTLINE.thin,
     }),
-    inner,
     sayer(ctx.text)({
       x: 0,
       y: 0,
@@ -288,7 +247,7 @@ function hub({
   )
 }
 
-/** One stage: its circle or pill, its number badge and its note. */
+/** One stage: its circle, its number badge and its note. */
 function stage({
   ctx,
   model,
@@ -306,29 +265,15 @@ function stage({
   const say = sayer(ctx.text)
   const { at, swatch } = node
   bounds.add({ x: at.x - node.w / 2, y: at.y - node.h / 2, w: node.w, h: node.h })
-  const shape = model.flywheel
-    ? h('path', {
-        d: roundedRect({
-          x: at.x - node.w / 2,
-          y: at.y - node.h / 2,
-          w: node.w,
-          h: node.h,
-          r: node.h / 2,
-        }),
-        fill: tokens.surface,
-        stroke: swatch.stroke,
-        'stroke-width': OUTLINE.thin,
-        filter: 'url(#mm-shadow)',
-      })
-    : h('circle', {
-        cx: at.x,
-        cy: at.y,
-        r: node.w / 2,
-        fill: tokens.surface,
-        stroke: swatch.stroke,
-        'stroke-width': OUTLINE.thin,
-        filter: 'url(#mm-shadow)',
-      })
+  const shape = h('circle', {
+    cx: at.x,
+    cy: at.y,
+    r: node.w / 2,
+    fill: tokens.surface,
+    stroke: swatch.stroke,
+    'stroke-width': OUTLINE.thin,
+    filter: 'url(#mm-shadow)',
+  })
   const badgeAt = polar({ cx: at.x, cy: at.y, r: node.w / 2, angle: -Math.PI * 0.75 })
   const badge = model.numbered
     ? g(
@@ -388,12 +333,11 @@ function note({ ctx, node, bounds }: { ctx: Context; node: Node; bounds: Bounds 
 
 export const cycle: DiagramType<CycleModel> = {
   id: 'cycle',
-  keywords: ['cycle', 'flywheel'],
+  keywords: ['cycle'],
   title: 'Cycle',
-  summary:
-    'Stages around a ring with arrows from each to the next (PDCA, water cycle); `flywheel` adds a hub label.',
+  summary: 'Stages around a ring with arrows from each to the next (PDCA, water cycle).',
   guide: {
-    useWhen: 'steps repeat in a loop, each one leading into the next.',
+    useWhen: 'the same steps really do repeat in a fixed order, with no branches (a flowchart has those; a causal loop diagram shows what drives what).',
     syntax: `
 One stage per line, in the order they happen:
 
@@ -410,15 +354,11 @@ cycle "Title" !plain                  %% !plain hides the step numbers
   next. The loop closes by itself; don't repeat the first stage at the end.
 - **Count:** at least two stages (an error otherwise). More than eight works but warns; three to
   six read best.
-- **\`flywheel "Title"\`** draws the same stages as pills riding a heavy wheel, for a loop that
-  gains momentum. Give it a hub: \`flywheel "Title" center="Momentum"\` in the header, or a
-  \`center Momentum\` line.
 - **Center:** a line starting with lowercase \`center\` or \`hub\`, then a space or colon, sets
   the middle label instead of adding a stage; \`center="..."\` in the header does the same. The
   last one wins. A capitalized \`Hub launch\` is a stage; quote a stage that starts with
-  lowercase "hub " or "center ". A plain \`cycle\` shows the center in a small disc; it's optional for both.
-- **Numbers:** a \`cycle\` numbers its stages; \`!plain\` turns that off. A \`flywheel\` is
-  unnumbered; \`!numbered\` turns it on.
+  lowercase "hub " or "center ". It's optional.
+- **Numbers:** stages are numbered; \`!plain\` turns that off.
 - **Note:** text after \`: \` (colon, then a space) is a note, placed outside the ring next to the
   stage. Keep stage labels to a few words: they wrap inside a small circle. Put detail in the note.
 - **Color:** \`#name\` (\`red\`, \`coral\`, \`orange\`, \`amber\`, \`yellow\`, \`lime\`, \`green\`,

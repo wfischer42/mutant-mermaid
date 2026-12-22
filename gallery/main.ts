@@ -57,7 +57,7 @@ interface Example {
 const FAMILIES: Record<string, { title: string; lede: string }> = {
   templates: {
     title: 'Template scenes',
-    lede: 'Pyramids, cycles, layer stacks, matrices and canvases: the shapes an explanation reaches for, filled from a few lines of text.',
+    lede: 'Cycles, layer stacks, matrices and comparisons, filled from a few lines of text.',
   },
   mindmap: {
     title: 'Mind maps & reasoning',

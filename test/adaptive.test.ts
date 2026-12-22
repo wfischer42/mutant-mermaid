@@ -30,7 +30,7 @@ describe('adaptive', () => {
   })
 
   it('makes every kind of drawing adaptive, ours and Mermaid alike', async () => {
-    for (const source of ['pyramid "P"\n  A\n  B', 'sequenceDiagram\n  Alice->>Bob: Hi']) {
+    for (const source of ['layers "P"\n  A\n  B', 'sequenceDiagram\n  Alice->>Bob: Hi']) {
       const [l, d] = await Promise.all([renderAuto(source), renderAuto(source, { dark: true })])
       expect(adaptive({ light: l.svg, dark: d.svg })).not.toBeNull()
     }

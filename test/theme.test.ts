@@ -98,7 +98,7 @@ describe('themeFromColors', () => {
 
   it('renders with the theme', async () => {
     const theme = themeFromColors(host, { dark: true })
-    const { svg } = await render('pyramid "x"\n  a\n  b', { theme })
+    const { svg } = await render('layers "x"\n  a\n  b', { theme })
     expect(svg).toContain('#1e1e2e')
   })
 })

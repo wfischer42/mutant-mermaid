@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { embedFonts, render, renderAuto } from '../src/node.ts'
 
-const source = 'pyramid "x"\n  a\n  b'
+const source = 'layers "x"\n  a\n  b'
 
 describe('embedFonts', () => {
   it('inlines the family an SVG names, and only that one', async () => {

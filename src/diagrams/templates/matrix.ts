@@ -553,7 +553,7 @@ export const matrix: DiagramType<MatrixModel> = {
   summary:
     'A 2×2 matrix with labelled axes, four named quadrants holding item chips, and optional plotted points.',
   guide: {
-    useWhen: 'items sort along two independent dimensions into four kinds.',
+    useWhen: 'items are rated on two independent dimensions; plot them as points where you can, so distance means something.',
     syntax: `
 Axes, then quadrants with their items indented under them, then any points:
 

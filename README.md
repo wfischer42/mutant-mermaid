@@ -1,7 +1,7 @@
 # Mutant Mermaid
 
 Handsome diagrams from short, Mermaid-shaped text. It renders in the browser or headless in Node,
-to SVG or PNG. Everything shares one OKLCH theme, so a pyramid, a causal loop diagram and a themed
+to SVG or PNG. Everything shares one OKLCH theme, so a matrix, a causal loop diagram and a themed
 Mermaid sequence diagram all look like they belong together.
 
 | Flowchart | Causal loop diagram |
@@ -41,10 +41,10 @@ pnpm gallery                  # http://localhost:5199: every example, plus a liv
 Then write a diagram in a text file, say `notes.mmd`:
 
 ```
-pyramid "Testing pyramid"
-  End-to-end : few, slow, brittle
-  Integration
-  Unit tests : many, fast, isolated
+layers "Web app"
+  Interface : what users touch
+  Business rules
+  Storage : database and cache
 ```
 
 and render it:
@@ -117,13 +117,10 @@ other agents can follow, given the repo on disk.
 
 | Family | Keywords | Use it for |
 |---|---|---|
-| Templates | `pyramid` `funnel` | Hierarchies with a foundation; sales funnels |
-| | `cycle` `flywheel` | Repeating stages (PDCA, water cycle), self-reinforcing loops |
+| Templates | `cycle` | Stages that repeat in a fixed order (PDCA, water cycle) |
 | | `layers` (`style=onion`) | Stacks: OSI, tech stack, concentric scopes |
 | | `matrix` `2x2` | Two-axis prioritisation, with quadrants and plotted points |
-| | `canvas` `swot` | Grids of named regions with sticky notes |
 | | `compare` `before-after` | Two to four columns side by side |
-| | `spectrum` | Items placed between two poles |
 | Reasoning | `mindmap` | Mind maps of linked cards (`style=elbow\|hairline\|organic` for other looks); cross-links with `~ A --> B`. Reads Mermaid mindmaps |
 | | `argue` | Claim with `+` reasons for, `-` against, `?` open questions |
 | | `tree` `issues` | MECE issue trees, left to right |
@@ -140,10 +137,10 @@ Examples of each are in [`examples/`](examples/). They double as the gallery and
 ## Syntax in one screen
 
 ```
-pyramid "Maslow's hierarchy"           %% header: keyword, "title", key=value options
-  Self-actualization : purpose          %% indented items; text after " : " is a note
-  Esteem
-  Physiological #amber                  %% #color: a palette name, an index or a hex value
+layers "Web app"                      %% header: keyword, "title", key=value options
+  Interface : what users touch         %% indented items; text after " : " is a note
+  Business rules
+  Storage #amber                       %% #color: a palette name, an index or a hex value
 ```
 
 - Indentation nests.
@@ -249,7 +246,7 @@ Wireframes:
   - `boxy` is crisp like `clean`, with square corners on every box, bar, pill and bend. Circles
     stay round, and so do flowchart shapes whose roundness means something (stadium, circle,
     database).
-- **Shape follows meaning:** pyramids, matrices and timelines stay geometric. Mind maps and
+- **Shape follows meaning:** matrices, layer stacks and timelines stay geometric. Mind maps and
   feedback loops curve.
 
 ## API
