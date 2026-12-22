@@ -1,5 +1,6 @@
 import type { Point } from '../../core/geometry.ts'
 import { n } from '../../core/svg.ts'
+import type { Box } from './shapes.ts'
 
 /** Drops repeated points and middle points of straight runs. */
 export function simplify(points: Point[]): Point[] {
@@ -175,9 +176,9 @@ function room({
  * An orthogonal polyline drawn with curves, after Pele: a jog (two opposite turns, the route
  * stepping sideways) becomes one S that leaves and arrives along the flow, and any other corner
  * turns as widely as its legs allow, taking all of a leg that ends at a node and half of a leg
- * it shares with another bend. Diagonal segments stay straight.
+ * it shares with another bend, up to `cap`. Diagonal segments stay straight.
  */
-function curvePieces(points: Point[]): Piece[] {
+function curvePieces({ points, cap }: { points: Point[]; cap: number }): Piece[] {
   const bends = findBends(points)
   const bent = new Set(bends.flatMap((b) => (b.kind === 'jog' ? [b.at, b.at + 1] : [b.at])))
   const pieces: Piece[] = []
@@ -186,8 +187,8 @@ function curvePieces(points: Point[]): Piece[] {
     for (; next < at; next++) pieces.push({ to: points[next] })
     const end = kind === 'jog' ? at + 1 : at
     const legs: [number, number] = [
-      room({ points, bent, s: at - 1, far: at - 1 }),
-      room({ points, bent, s: end, far: end + 1 }),
+      Math.min(cap, room({ points, bent, s: at - 1, far: at - 1 })),
+      Math.min(cap, room({ points, bent, s: end, far: end + 1 })),
     ]
     pieces.push(...(kind === 'jog' ? jogPath({ points, at, legs }) : turnPath({ points, at, legs })))
     next = end + 1
@@ -207,16 +208,20 @@ function cubicAt({ from, piece, t }: { from: Point; piece: Required<Piece>; t: n
   }
 }
 
-/**
- * The route drawn with curves (see `curvePieces`): its SVG path, and the same line as a
- * polyline, sampled along each curve, for placing labels on what is drawn.
- */
-export function curve(route: Point[]): { d: string; line: Point[] } {
-  if (route.length < 2) return { d: '', line: route }
-  const points = unzig(route)
+/** How far from its corner a bend may start, widest first, until the line clears the nodes. */
+const CAPS = [Number.POSITIVE_INFINITY, 56, 36, 22, 12]
+/** How far a bend stays from the nodes it passes. */
+const BEND_CLEAR = 5
+
+interface Curve {
+  d: string
+  line: Point[]
+}
+
+function curveWithin({ points, cap }: { points: Point[]; cap: number }): Curve {
   let d = `M${n(points[0].x)} ${n(points[0].y)}`
   const line = [points[0]]
-  for (const piece of curvePieces(points)) {
+  for (const piece of curvePieces({ points, cap })) {
     const from = line[line.length - 1]
     const { to, h1, h2 } = piece
     if (h1 && h2) {
@@ -229,6 +234,30 @@ export function curve(route: Point[]): { d: string; line: Point[] } {
     }
   }
   return { d, line }
+}
+
+function clears({ line, avoid }: { line: Point[]; avoid: Box[] }): boolean {
+  const near = (p: Point, b: Box) =>
+    p.x > b.x - BEND_CLEAR &&
+    p.x < b.x + b.w + BEND_CLEAR &&
+    p.y > b.y - BEND_CLEAR &&
+    p.y < b.y + b.h + BEND_CLEAR
+  return !line.some((p) => avoid.some((b) => near(p, b)))
+}
+
+/**
+ * The route drawn with curves (see `curvePieces`): its SVG path, and the same line as a
+ * polyline, sampled along each curve, for placing labels on what is drawn. Bends that would cut
+ * across a box in `avoid` are drawn tighter.
+ */
+export function curve(route: Point[], avoid: Box[] = []): Curve {
+  if (route.length < 2) return { d: '', line: route }
+  const points = unzig(route)
+  for (const cap of CAPS) {
+    const drawn = curveWithin({ points, cap })
+    if (clears({ line: drawn.line, avoid })) return drawn
+  }
+  return curveWithin({ points, cap: CAPS[0] })
 }
 
 /** The point `fraction` of the way along a polyline, by length. */

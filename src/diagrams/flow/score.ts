@@ -100,7 +100,7 @@ function segHitsBox({ seg, box }: { seg: Seg; box: Box }): boolean {
   return t1 - t0 > 1e-9
 }
 
-function lineHitsBox({ line, box }: { line: Point[]; box: Box }): boolean {
+export function lineHitsBox({ line, box }: { line: Point[]; box: Box }): boolean {
   return segments(line).some((seg) => segHitsBox({ seg, box }))
 }
 

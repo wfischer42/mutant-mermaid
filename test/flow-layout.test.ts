@@ -2,7 +2,14 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Point } from '../src/core/geometry.ts'
-import { compareScores, type FlowGeometry, type GeoEdge, scoreFlow } from '../src/diagrams/flow/score.ts'
+import { curve } from '../src/diagrams/flow/route.ts'
+import {
+  compareScores,
+  type FlowGeometry,
+  type GeoEdge,
+  lineHitsBox,
+  scoreFlow,
+} from '../src/diagrams/flow/score.ts'
 import { render } from '../src/index.ts'
 
 const dir = join(import.meta.dirname, 'fixtures/flow')
@@ -62,6 +69,15 @@ const around = stack([
   { x: 70, y: 180 },
   { x: 70, y: 200 },
 ])
+
+describe('curved edges', () => {
+  it('tightens a bend that would cut across a box', () => {
+    const route = [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 200 }]
+    const box = { x: 100, y: 12, w: 85, h: 60 }
+    expect(lineHitsBox({ line: curve(route).line, box })).toBe(true)
+    expect(lineHitsBox({ line: curve(route, [box]).line, box })).toBe(false)
+  })
+})
 
 describe('flowchart layout score', () => {
   it('counts an edge through a node it does not connect', () => {

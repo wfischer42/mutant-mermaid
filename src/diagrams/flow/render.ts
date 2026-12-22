@@ -16,7 +16,7 @@ import { CLUSTER_PAD, type Layout, layoutGraph, type PlacedEdge, type Size } fro
 import type { FlowEdge, FlowModel, FlowNode, Head } from './model.ts'
 import { clusterPaint, clusterSwatches, depthOf, nodePaint } from './paint.ts'
 import { curve, endAngle, enter, pointAlong, simplify, trimEnd } from './route.ts'
-import type { FlowGeometry } from './score.ts'
+import { type FlowGeometry, lineHitsBox } from './score.ts'
 import { type Box, labelCenter, outline, shapePaths, shapeSize } from './shapes.ts'
 import { straightenEdges } from './straighten.ts'
 
@@ -202,7 +202,11 @@ function drawEdge({ placed, scene }: { placed: PlacedEdge; scene: Scene }): Draw
   })
   points = trimEnd({ points: points.slice().reverse(), by: start.trim }).reverse()
   const dash = edge.line === 'dotted' || edge.tether ? '1 5' : undefined
-  const { d, line } = curve(points)
+  const others = [...scene.layout.nodes].filter(([id]) => id !== edge.from && id !== edge.to)
+  const { d, line } = curve(
+    points,
+    others.map(([, box]) => box),
+  )
   const svg = g(
     {
       ...target({ id: scene.edgeIds.get(edge) ?? '', kind: 'edge', tint: color }),
@@ -290,18 +294,30 @@ function besidePair({
 /**
  * Where each edge label goes: on its line as drawn, at the middle, or the nearest stop either
  * side that clears every node and the labels already placed; else just beside the line's middle.
+ * Among those, the first that isn't on top of another edge's line wins.
  * Where none of those clear, the label it runs into and it both move beside their lines; failing
  * that, it stays in the middle. Labels may reach past the layout, which grows to fit (see
  * `labelMargins`).
  */
-function placeLabels({ slots, nodes }: { slots: (LabelSlot | null)[]; nodes: Box[] }): (Box | null)[] {
+function placeLabels({
+  slots,
+  nodes,
+  lines,
+}: {
+  slots: (LabelSlot | null)[]
+  nodes: Box[]
+  lines: Point[][]
+}): (Box | null)[] {
   const placed: (Box | null)[] = slots.map(() => null)
   const others = (skip: number) => [...nodes, ...placed.filter((b, j): b is Box => !!b && j !== skip)]
   slots.forEach((slot, i) => {
     if (!slot || slot.line.length < 2) return
     const { line, size } = slot
     const spots = [...LABEL_STOPS.map((fraction) => pointAlong({ points: line, fraction })), ...besideSpots(slot)]
-    const free = spots.find((center) => !overlapsAny({ center, size, boxes: others(-1) }))
+    const open = spots.filter((center) => !overlapsAny({ center, size, boxes: others(-1) }))
+    const offLines = (center: Point) =>
+      !lines.some((other, k) => k !== i && lineHitsBox({ line: other, box: boxAt({ center, size }) }))
+    const free = open.find(offLines) ?? open[0]
     if (free) return void (placed[i] = boxAt({ center: free, size }))
     const mid = boxAt({ center: spots[0], size })
     placed[i] = mid
@@ -542,6 +558,7 @@ async function place(model: FlowModel, ctx: Context): Promise<Placed> {
   const spots = placeLabels({
     slots: measuredLabels.map((m, i) => (m ? { line: drawn[i].line, size: m.size } : null)),
     nodes: [...layout.nodes.values()],
+    lines: drawn.map((d) => d.line),
   })
   return { scene, measured, edges, drawn, measuredLabels, spots }
 }
