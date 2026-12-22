@@ -71,6 +71,11 @@ interface LabelSpan extends Size {
 /** Room an edge label keeps clear at each end, for the arrowhead and its lead-in. */
 const LABEL_CLEAR = 18
 
+/** The gap between layers when no label needs more. */
+function layerGap(across: boolean): number {
+  return across ? 64 : 52
+}
+
 /**
  * Spacing for the graph and every cluster: ELK reads these per level of nesting. Labels aren't
  * given to ELK, which would make each one a node of its own; instead the gap between layers
@@ -83,7 +88,7 @@ function spacing({ direction, span }: { direction: Direction; span: LabelSpan })
   const stacked = span.twoWay ? span.h * 2 + 8 : span.h
   const fit = (across ? span.w : stacked) + LABEL_CLEAR * 2
   return {
-    'elk.layered.spacing.nodeNodeBetweenLayers': String(Math.max(across ? 64 : 52, fit)),
+    'elk.layered.spacing.nodeNodeBetweenLayers': String(Math.max(layerGap(across), fit)),
     'elk.spacing.nodeNode': across ? '30' : '40',
     'elk.spacing.edgeNode': '22',
     'elk.spacing.edgeEdge': '14',
@@ -314,6 +319,61 @@ export function backEdges(model: FlowModel): Set<number> {
   return back
 }
 
+/**
+ * Closes up gaps along the flow that were sized for a label they don't hold. ELK has one gap for
+ * every pair of layers, so a single long label also stretched the gap after a start dot. Any
+ * stretch wider than the plain gap is cut down to it when only unlabelled lines run straight
+ * through: no node, bend, cluster edge or title, and no labelled line, is inside.
+ */
+function closeGaps({
+  layout,
+  direction,
+  labels,
+  model,
+  titles,
+}: {
+  layout: Layout
+  direction: Direction
+  labels: (Size | null)[]
+  model: FlowModel
+  titles: Map<string, number>
+}): void {
+  const across = direction === 'LR' || direction === 'RL'
+  const [pos, len] = across ? (['x', 'w'] as const) : (['y', 'h'] as const)
+  const filled = new Set([...model.nodes, ...model.clusters].map((item) => item.parent))
+  const spans: [number, number][] = [...layout.nodes.values()].map((b) => [b[pos], b[pos] + b[len]])
+  for (const [id, box] of layout.clusters) {
+    const lo = box[pos]
+    const title = across ? (titles.get(id) ?? 0) : CLUSTER_PAD.top
+    spans.push([lo, filled.has(id) ? lo + title : lo + box[len]], [lo + box[len], lo + box[len]])
+  }
+  for (const { edge, points } of layout.edges) {
+    const at = points.map((p) => p[pos])
+    if (!at.length) continue
+    if (labels[model.edges.indexOf(edge)]) spans.push([Math.min(...at), Math.max(...at)])
+    else for (const v of at) spans.push([v, v])
+  }
+  spans.sort((a, b) => a[0] - b[0])
+  const most = layerGap(across)
+  const cuts: { after: number; by: number }[] = []
+  let end = spans[0]?.[1] ?? 0
+  for (const [lo, hi] of spans) {
+    if (lo - end > most) cuts.push({ after: end, by: lo - end - most })
+    end = Math.max(end, hi)
+  }
+  const moved = (v: number) => cuts.reduce((sum, c) => (v > c.after + 0.01 ? sum - c.by : sum), v)
+  for (const box of [...layout.nodes.values(), ...layout.clusters.values()]) {
+    const to = moved(box[pos] + box[len])
+    box[pos] = moved(box[pos])
+    box[len] = to - box[pos]
+  }
+  for (const placed of layout.edges)
+    placed.points = placed.points.map((p) => ({ ...p, [pos]: moved(p[pos]) }))
+  const total = cuts.reduce((sum, c) => sum + c.by, 0)
+  if (across) layout.width -= total
+  else layout.height -= total
+}
+
 /** Lays the graph out with ELK's layered algorithm: compound clusters, orthogonal edges. */
 export async function layoutGraph({
   model,
@@ -363,5 +423,6 @@ export async function layoutGraph({
     const points = sectionPoints(e)
     layout.edges.push({ edge, points: back.has(index) ? points.reverse() : points })
   }
+  closeGaps({ layout, direction: model.direction, labels, model, titles })
   return layout
 }

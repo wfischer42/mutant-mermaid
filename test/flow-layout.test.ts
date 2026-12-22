@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Point } from '../src/core/geometry.ts'
+import { layoutGraph } from '../src/diagrams/flow/layout.ts'
 import { curve } from '../src/diagrams/flow/route.ts'
 import {
   compareScores,
@@ -10,6 +11,7 @@ import {
   lineHitsBox,
   scoreFlow,
 } from '../src/diagrams/flow/score.ts'
+import { parseState } from '../src/diagrams/flow/state-parse.ts'
 import { render } from '../src/index.ts'
 
 const dir = join(import.meta.dirname, 'fixtures/flow')
@@ -30,6 +32,35 @@ describe('flowchart layout cases', () => {
     const { svg, diagnostics } = await render(source)
     expect(diagnostics).toEqual([])
     expect(svg).toContain('<svg')
+  })
+})
+
+describe('gaps between layers', () => {
+  it.each(['TB', 'BT', 'LR', 'RL'])('stay plain where no label needs room (%s)', async (direction) => {
+    const { model } = parseState(
+      `stateDiagram-v2\n  direction ${direction}\n  [*] --> A\n  A --> B : long\n  state B {\n    [*] --> C\n    C --> D : long\n  }\n  B --> [*]`,
+    )
+    if (!model) throw new Error('no model')
+    const across = direction === 'LR' || direction === 'RL'
+    const { nodes, clusters } = await layoutGraph({
+      model,
+      sizes: new Map(model.nodes.map((nd) => [nd.id, { w: 60, h: 40 }])),
+      labels: model.edges.map((e) => (e.label ? { w: 200, h: 200 } : null)),
+      titles: new Map([['B', 70]]),
+    })
+    const gap = (from: string, to: string) => {
+      const [a, b] = [from, to].map((id) => nodes.get(id) ?? clusters.get(id))
+      if (!a || !b) throw new Error('missing box')
+      return across
+        ? Math.max(b.x - a.x - a.w, a.x - b.x - b.w)
+        : Math.max(b.y - a.y - a.h, a.y - b.y - b.h)
+    }
+    const plain = across ? 64 : 52
+    expect(gap('__start_root', 'A')).toBeCloseTo(plain)
+    expect(gap('__start_B', 'C')).toBeCloseTo(plain)
+    expect(gap('B', '__end_root')).toBeCloseTo(plain)
+    expect(gap('A', 'B')).toBeGreaterThanOrEqual(200)
+    expect(gap('C', 'D')).toBeGreaterThanOrEqual(200)
   })
 })
 
