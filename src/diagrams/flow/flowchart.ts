@@ -12,7 +12,7 @@ import { renderGraph } from './render.ts'
  *     B -->|yes| C([Deploy])
  *     B -.->|no| D[Fix]
  *
- * Laid out with ELK's layered algorithm; subgraphs become tinted panels.
+ * Laid out with ELK's layered algorithm; subgraphs become quiet panels.
  */
 export const flowchart: DiagramType<FlowModel> = {
   id: 'flowchart',
@@ -78,8 +78,9 @@ ${clickSyntax('Nodes and subgraphs go by their id, links by their link id (`e1`)
   are re-toned to fit the theme, so pick a hue rather than an exact shade. \`classDef default\`
   styles every node. \`linkStyle\` takes \`default\` or indexes like \`0,2\` and uses only \`stroke\`;
   an index past the last link is ignored.
-- **Defaults:** decisions are amber, stadiums and circles accent, nodes in a subgraph take its
-  color. Leave styling out unless a color means something.
+- **Defaults:** decisions are amber, stadiums and circles accent, everything else plain. Subgraphs
+  are quiet neutral panels; \`style\` one with a \`fill\` and it and its nodes take that color. Leave
+  styling out unless a color means something.
 - \`;\` separates statements on one line.`,
     example: `
 ---

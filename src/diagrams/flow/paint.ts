@@ -100,7 +100,7 @@ function authoredSwatch({
   return color && chromatic(color) ? swatchFor({ tokens, color }) : null
 }
 
-/** One swatch per top-level cluster, in order; nested clusters share their ancestor's. */
+/** The color of each cluster the author gave one, and of those nested in it. The rest stay neutral. */
 export function clusterSwatches({
   model,
   tokens,
@@ -110,20 +110,14 @@ export function clusterSwatches({
 }): Map<string, Swatch> {
   const out = new Map<string, Swatch>()
   const byId = new Map(model.clusters.map((c) => [c.id, c]))
-  const offset = model.kind === 'state' ? 1 : 0
-  model.clusters
-    .filter((c) => !c.parent)
-    .forEach((c, index) => {
-      const given = authoredSwatch({ cluster: c, model, tokens })
-      out.set(c.id, given ?? tokens.palette[(index + offset) % tokens.palette.length])
-    })
-  const resolve = (c: FlowCluster): Swatch => {
-    const own = out.get(c.id) ?? authoredSwatch({ cluster: c, model, tokens })
-    if (own) return own
+  const resolve = (c: FlowCluster): Swatch | null => {
     const parent = c.parent ? byId.get(c.parent) : undefined
-    return parent ? resolve(parent) : tokens.accent
+    return authoredSwatch({ cluster: c, model, tokens }) ?? (parent ? resolve(parent) : null)
   }
-  for (const c of model.clusters) out.set(c.id, resolve(c))
+  for (const c of model.clusters) {
+    const sw = resolve(c)
+    if (sw) out.set(c.id, sw)
+  }
   return out
 }
 
@@ -139,15 +133,23 @@ export function depthOf({ model, id }: { model: FlowModel; id: string }): number
   return depth
 }
 
+/** A frame: a quiet neutral panel, a step deeper per level of nesting, or a tint of its color. */
 export function clusterPaint({
   sw,
   depth,
   tokens,
 }: {
-  sw: Swatch
+  sw: Swatch | undefined
   depth: number
   tokens: Tokens
 }): Paint {
+  if (!sw)
+    return {
+      fill: mix({ from: tokens.sunken, to: tokens.border, amount: Math.min(0.6, 0.3 * depth) }),
+      stroke: tokens.border,
+      ink: tokens.fg,
+      width: 1,
+    }
   const fill = depth
     ? mix({ from: sw.fill, to: sw.soft, amount: Math.min(0.75, 0.4 * depth) })
     : sw.fill
@@ -159,7 +161,7 @@ export function clusterPaint({
   }
 }
 
-/** Colors for nodes inside a cluster: white cards outlined in the cluster's color. */
+/** Colors for nodes inside a colored cluster: white cards outlined in the cluster's color. */
 function groupedPaint({ node, sw, tokens }: { node: FlowNode; sw: Swatch; tokens: Tokens }): Paint {
   if (node.shape === 'diamond' || node.shape === 'choice' || TERMINALS.has(node.shape))
     return { fill: sw.soft, stroke: sw.stroke, ink: sw.ink, width: OUTLINE.thin }
@@ -169,11 +171,9 @@ function groupedPaint({ node, sw, tokens }: { node: FlowNode; sw: Swatch; tokens
 /** Default colors by role: decisions in caution, terminals in accent, the rest neutral. */
 function rolePaint({
   node,
-  model,
   tokens,
 }: {
   node: FlowNode
-  model: FlowModel
   tokens: Tokens
 }): Paint {
   const c = tokens.semantic.caution
@@ -189,7 +189,7 @@ function rolePaint({
     }
   if (node.shape === 'diamond' || node.shape === 'choice')
     return { fill: c.fill, stroke: c.stroke, ink: c.ink, width: OUTLINE.thin }
-  if (TERMINALS.has(node.shape) || model.kind === 'state')
+  if (TERMINALS.has(node.shape))
     return { fill: a.fill, stroke: a.stroke, ink: a.ink, width: OUTLINE.thin }
   return {
     fill: tokens.surface,
@@ -216,5 +216,5 @@ export function nodePaint({
   const sw = node.parent ? swatches.get(node.parent) : undefined
   if (sw && !SOLID.has(node.shape) && node.shape !== 'note')
     return groupedPaint({ node, sw, tokens })
-  return rolePaint({ node, model, tokens })
+  return rolePaint({ node, tokens })
 }

@@ -67,7 +67,8 @@ ${clickSyntax('States and composites go by their id, transitions as `A->B`.')}
 - **Styling:** \`classDef\`, \`class A,B name\`, \`:::name\` and \`style Id fill:…,stroke:…\`. Only
   \`fill\`, \`stroke\`, \`stroke-width\` and \`stroke-dasharray\` are used, re-toned to the theme.
   \`classDef default\` styles every state.
-- States are drawn as rounded boxes in the accent color; each composite gets its own tint.`,
+- States are plain boxes and composites quiet neutral panels. Color one with \`style\` or \`classDef\` when
+  the color means something.`,
     example: `
 ---
 title: Order lifecycle

@@ -452,7 +452,7 @@ function drawClusters(scene: Scene): string {
     .map(({ c, depth }) => {
       const box = layout.clusters.get(c.id)
       const sw = swatches.get(c.id)
-      if (!box || !sw) return ''
+      if (!box) return ''
       if (c.region) return ''
       const paint = clusterPaint({ sw, depth, tokens })
       return g(
@@ -498,7 +498,7 @@ function drawDividers(scene: Scene): string {
         .filter((r) => r.region && r.parent === c.id)
         .flatMap((r) => layout.clusters.get(r.id) ?? [])
       const sw = swatches.get(c.id)
-      if (!outer || !sw || regions.length < 2) return []
+      if (!outer || regions.length < 2) return []
       const byY = [...regions].sort((a, b) => a.y - b.y)
       const across = !byY.slice(1).every((next, i) => next.y >= byY[i].y + byY[i].h - 1)
       const sorted = across ? [...regions].sort((a, b) => a.x - b.x) : byY

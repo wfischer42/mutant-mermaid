@@ -46,6 +46,16 @@ describe('dark and high-contrast presets', () => {
 })
 
 describe('boxy look', () => {
+  it('keeps groups neutral until the author colors one', async () => {
+    const frame = async (style: string) => {
+      const { svg } = await render(`flowchart TB\n  subgraph g [Group]\n    a[One]\n  end\n${style}`)
+      return /class="cluster"[^>]*>\s*<rect[^>]*fill="([^"]+)"/.exec(svg)?.[1]
+    }
+    const plain = await frame('')
+    expect(plain).toBeTruthy()
+    expect(await frame('  style g fill:#bbf7d0')).not.toBe(plain)
+  })
+
   it('squares corners only for boxy', () => {
     expect(corner({ tokens: resolveTheme({}), r: 10 })).toBe(10)
     expect(corner({ tokens: { ...resolveTheme({}), look: 'boxy' }, r: 10 })).toBe(0)
