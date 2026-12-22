@@ -2,7 +2,7 @@ import { arrowHead, roundedRect } from '../../core/geometry.ts'
 import { type Diagnostic, indentTree, readLines } from '../../core/parse.ts'
 import { g, h, n } from '../../core/svg.ts'
 import type { Context, DiagramType, Drawing, Parsed } from '../../core/types.ts'
-import { corner, OUTLINE, type Swatch, type Tokens, WEIGHT } from '../../theme/index.ts'
+import { corner, OUTLINE, outlineOf, type Swatch, type Tokens, WEIGHT } from '../../theme/index.ts'
 import {
   Bounds,
   blockHeight,
@@ -13,7 +13,6 @@ import {
   readItem,
   sayer,
   tone,
-  wash,
 } from './common.ts'
 
 /**
@@ -28,8 +27,8 @@ import {
  *       Conflicts caught early
  *
  * When every column has the same number of items they line up as rows, with a small arrow
- * between each pair (`rows=false` turns that off). `style=vs` puts a "vs" badge between
- * columns instead of arrows. `before-after` greys the first column and greens the last.
+ * between each pair (`rows=false` turns that off). `style=vs` puts "vs" between
+ * columns instead of arrows. `before-after` gives the first column a grey rule, the last a green one.
  */
 export interface Column extends Item {
   items: Item[]
@@ -90,15 +89,16 @@ function columnSwatch({
 }): Swatch {
   const column = model.columns[index]
   if (column.color || !model.beforeAfter) return tone({ tokens, color: column.color, index })
-  if (index === 0) return tokens.semantic.neutral
+  if (index === 0) return { ...tokens.semantic.neutral, stroke: tokens.faint }
   if (index === model.columns.length - 1) return tokens.semantic.positive
   return tokens.semantic.balancing
 }
 
-const PAD = 16
-const GUTTER = 64
-const ITEM_GAP = 10
+const PAD = 18
+const GUTTER = 56
 const LABEL_SIZE = 14
+const HEAD_SIZE = 16
+const CELL_PAD = 11
 
 interface Cell {
   lines: string[]
@@ -116,12 +116,12 @@ interface Laid {
 
 function measureCell({ ctx, item, width }: { ctx: Context; item: Item; width: number }): Cell {
   const kit = ctx.text
-  const lines = kit.wrap(item.label, { size: LABEL_SIZE, weight: WEIGHT.body, max: width - 40 })
-  const note = item.note ? kit.wrap(item.note, { size: 12.5, max: width - 40 }) : []
+  const lines = kit.wrap(item.label, { size: LABEL_SIZE, weight: WEIGHT.body, max: width })
+  const note = item.note ? kit.wrap(item.note, { size: 12.5, max: width }) : []
   const textH =
     blockHeight({ kit, count: lines.length, size: LABEL_SIZE }) +
     (note.length ? 4 + blockHeight({ kit, count: note.length, size: 12.5 }) : 0)
-  return { lines, note, h: textH + 22 }
+  return { lines, note, h: textH + CELL_PAD * 2 }
 }
 
 /** Sizes every column, then sets item tops: shared row heights when rows line up. */
@@ -129,7 +129,7 @@ function layout({ model, ctx, width }: { model: CompareModel; ctx: Context; widt
   const kit = ctx.text
   const laid: Laid[] = model.columns.map((column, index) => ({
     swatch: columnSwatch({ tokens: ctx.tokens, model, index }),
-    heading: kit.wrap(column.label, { size: 18, weight: WEIGHT.heading, max: width - PAD * 2 }),
+    heading: kit.wrap(column.label, { size: HEAD_SIZE, weight: WEIGHT.heading, max: width - PAD * 2 }),
     note: column.note ? kit.wrap(column.note, { size: NOTE, max: width - PAD * 2 }) : [],
     cells: column.items.map((item) => measureCell({ ctx, item, width: width - PAD * 2 })),
     tops: [],
@@ -137,11 +137,11 @@ function layout({ model, ctx, width }: { model: CompareModel; ctx: Context; widt
   const headH = Math.max(
     ...laid.map(
       (c) =>
-        blockHeight({ kit, count: c.heading.length, size: 18 }) +
+        blockHeight({ kit, count: c.heading.length, size: HEAD_SIZE }) +
         (c.note.length ? 4 + blockHeight({ kit, count: c.note.length, size: NOTE }) : 0),
     ),
   )
-  const start = PAD + headH + 18
+  const start = PAD + headH + 14
   const count = Math.max(...laid.map((c) => c.cells.length))
   const rowH = Array.from({ length: count }, (_, i) =>
     Math.max(0, ...laid.map((c) => c.cells[i]?.h ?? 0)),
@@ -151,7 +151,7 @@ function layout({ model, ctx, width }: { model: CompareModel; ctx: Context; widt
     column.cells.forEach((cell, i) => {
       if (model.rows) cell.h = rowH[i]
       column.tops.push(y)
-      y += cell.h + ITEM_GAP
+      y += cell.h
     })
   }
   const bottom = Math.max(
@@ -160,120 +160,110 @@ function layout({ model, ctx, width }: { model: CompareModel; ctx: Context; widt
       c.cells.length ? c.tops[c.tops.length - 1] + c.cells[c.cells.length - 1].h : start,
     ),
   )
-  return { laid, headH, start, height: bottom + PAD, rowH }
+  return { laid, start, height: bottom + 6 }
 }
 
 export function renderCompare(model: CompareModel, ctx: Context): Drawing {
   const width = model.columns.length > 2 ? 250 : 290
-  const { laid, headH, start, height } = layout({ model, ctx, width })
+  const { laid, start, height } = layout({ model, ctx, width })
   const bounds = new Bounds()
   const xs = laid.map((_, i) => i * (width + GUTTER))
   bounds.add({ x: 0, y: 0, w: xs[xs.length - 1] + width, h: height })
-  const panels = laid.map((column, i) => panel({ ctx, column, x: xs[i], width, height, headH }))
+  const panels = laid.map((column, i) => panel({ ctx, column, x: xs[i], width, height, start }))
   const links = laid
-    .slice(1)
-    .map((next, i) =>
-      between({ ctx, model, from: laid[i], to: next, x: xs[i] + width, start, height }),
-    )
-  return frame({ ctx, title: model.title, body: g({}, ...panels, ...links), bounds })
+    .slice(0, -1)
+    .map((from, i) => between({ ctx, model, from, x: xs[i] + width, start, height }))
+  return frame({ ctx, title: model.title, body: g({}, ...panels, ...links), bounds, align: 'start' })
 }
 
+/**
+ * One column: a plain card. A rule in the column's color under its heading is the only color, and
+ * hairlines split the items.
+ */
 function panel({
   ctx,
   column,
   x,
   width,
   height,
-  headH,
+  start,
 }: {
   ctx: Context
   column: Laid
   x: number
   width: number
   height: number
-  headH: number
+  start: number
 }): string {
   const { tokens, text: kit } = ctx
   const say = sayer(kit)
-  const { swatch } = column
-  const titleH = blockHeight({ kit, count: column.heading.length, size: 18 })
+  const titleH = blockHeight({ kit, count: column.heading.length, size: HEAD_SIZE })
   const noteH = blockHeight({ kit, count: column.note.length, size: NOTE })
+  const left = { x: PAD, anchor: 'start' } as const
   const cells = column.cells.map((cell, i) => {
     const y = column.tops[i]
-    const textH = cell.h - 22
     const lineH = blockHeight({ kit, count: cell.lines.length, size: LABEL_SIZE })
-    const top = y + (cell.h - textH) / 2
+    const cellNoteH = blockHeight({ kit, count: cell.note.length, size: 12.5 })
+    const top = y + CELL_PAD
     return g(
       {},
-      h('path', {
-        d: roundedRect({ x: PAD, y, w: width - PAD * 2, h: cell.h, r: corner({ tokens, r: 10 }) }),
-        fill: tokens.surface,
-        stroke: swatch.stroke,
-        'stroke-opacity': 0.45,
-        'stroke-width': 1,
-      }),
-      h('circle', { cx: PAD + 16, cy: top + LABEL_SIZE * 0.55, r: 3.5, fill: swatch.stroke }),
+      i > 0 && h('path', { d: `M${PAD} ${n(y)}H${n(width - PAD)}`, stroke: tokens.border }),
       say({
-        x: PAD + 28,
+        ...left,
         y: top + lineH / 2,
         lines: cell.lines,
         size: LABEL_SIZE,
         weight: WEIGHT.body,
         fill: tokens.fg,
-        anchor: 'start',
       }),
-      cell.note.length
-        ? say({
-            x: PAD + 28,
-            y: top + lineH + 4 + blockHeight({ kit, count: cell.note.length, size: 12.5 }) / 2,
-            lines: cell.note,
-            size: 12.5,
-            fill: tokens.muted,
-            anchor: 'start',
-          })
-        : '',
+      cell.note.length > 0 &&
+        say({
+          ...left,
+          y: top + lineH + 4 + cellNoteH / 2,
+          lines: cell.note,
+          size: 12.5,
+          fill: tokens.muted,
+        }),
     )
   })
   return g(
     { x },
     h('path', {
-      d: roundedRect({ x: 0, y: 0, w: width, h: height, r: corner({ tokens, r: 16 }) }),
-      fill: wash({ tokens, swatch }),
-      stroke: swatch.stroke,
+      d: roundedRect({ x: 0, y: 0, w: width, h: height, r: corner({ tokens, r: 10 }) }),
+      fill: tokens.surface,
+      stroke: outlineOf(tokens),
       'stroke-width': OUTLINE.thin,
     }),
     say({
-      x: width / 2,
-      y: PAD + titleH / 2 + 2,
+      ...left,
+      y: PAD + titleH / 2,
       lines: column.heading,
-      size: 18,
+      size: HEAD_SIZE,
       weight: WEIGHT.heading,
       fill: tokens.fg,
     }),
-    noteH
-      ? say({
-          x: width / 2,
-          y: PAD + titleH + 6 + noteH / 2,
-          lines: column.note,
-          size: NOTE,
-          fill: tokens.muted,
-        })
-      : '',
+    noteH > 0 &&
+      say({
+        ...left,
+        y: PAD + titleH + 4 + noteH / 2,
+        lines: column.note,
+        size: NOTE,
+        fill: tokens.muted,
+      }),
     h('path', {
-      d: `M${PAD} ${n(PAD + headH + 9)}H${n(width - PAD)}`,
-      stroke: swatch.stroke,
-      'stroke-opacity': 0.4,
+      d: `M${PAD} ${n(start - 1)}H${n(width - PAD)}`,
+      stroke: column.swatch.stroke,
+      'stroke-width': 2,
     }),
     ...cells,
   )
 }
 
-/** What sits between two columns: one arrow, an arrow per aligned row, or a "vs" badge. */
+/** What sits between two columns: an arrow per aligned row, one arrow, or a "vs". */
 function between({
   ctx,
   model,
   from,
-  to,
   x,
   start,
   height,
@@ -281,90 +271,31 @@ function between({
   ctx: Context
   model: CompareModel
   from: Laid
-  to: Laid
   x: number
   start: number
   height: number
 }): string {
   const { tokens } = ctx
-  const cx = x + GUTTER / 2
   if (model.style === 'vs')
-    return g(
-      {},
-      h('circle', {
-        cx,
-        cy: height / 2,
-        r: 21,
-        fill: tokens.surface,
-        stroke: tokens.border,
-        'stroke-width': OUTLINE.thin,
-      }),
-      sayer(ctx.text)({
-        x: cx,
-        y: height / 2,
-        lines: ['vs'],
-        size: 15,
-        weight: WEIGHT.heading,
-        fill: tokens.muted,
-      }),
-    )
-  if (model.rows && from.cells.length)
-    return g(
-      {},
-      ...from.cells.map((cell, i) =>
-        arrow({ x, y: from.tops[i] + cell.h / 2, swatch: to.swatch, size: 'small' }),
-      ),
-    )
-  const mid = (start + height) / 2
-  return arrow({ x, y: mid, swatch: to.swatch, size: 'large' })
+    return sayer(ctx.text)({
+      x: x + GUTTER / 2,
+      y: PAD + HEAD_SIZE / 2,
+      lines: ['vs'],
+      size: NOTE,
+      weight: WEIGHT.body,
+      fill: tokens.muted,
+    })
+  if (!model.rows || !from.cells.length) return arrow({ x, y: (start + height) / 2, tokens })
+  return from.cells.map((cell, i) => arrow({ x, y: from.tops[i] + cell.h / 2, tokens })).join('')
 }
 
-function arrow({
-  x,
-  y,
-  swatch,
-  size,
-}: {
-  x: number
-  y: number
-  swatch: Swatch
-  size: 'small' | 'large'
-}): string {
-  const cx = x + GUTTER / 2
-  if (size === 'small')
-    return g(
-      {},
-      h('path', {
-        d: `M${n(x + 10)} ${n(y)}H${n(x + GUTTER - 18)}`,
-        stroke: swatch.stroke,
-        'stroke-width': 2,
-        'stroke-linecap': 'round',
-      }),
-      h('path', {
-        d: arrowHead({ tip: { x: x + GUTTER - 9, y }, angle: 0, size: 10 }),
-        fill: swatch.strong,
-      }),
-    )
+/** A plain arrow across the gutter, drawn like a flowchart's. */
+function arrow({ x, y, tokens }: { x: number; y: number; tokens: Tokens }): string {
+  const tip = x + GUTTER - 7
   return g(
     {},
-    h('circle', {
-      cx,
-      cy: y,
-      r: 22,
-      fill: swatch.fill,
-      stroke: swatch.stroke,
-      'stroke-width': 1.6,
-    }),
-    h('path', {
-      d: `M${n(cx - 9)} ${n(y)}H${n(cx + 4)}`,
-      stroke: swatch.strong,
-      'stroke-width': 3,
-      'stroke-linecap': 'round',
-    }),
-    h('path', {
-      d: arrowHead({ tip: { x: cx + 11, y }, angle: 0, size: 11 }),
-      fill: swatch.strong,
-    }),
+    h('path', { d: `M${n(x + 7)} ${n(y)}H${n(tip - 5)}`, stroke: tokens.muted, 'stroke-width': 1.5 }),
+    h('path', { d: arrowHead({ tip: { x: tip, y }, angle: 0, size: 10 }), fill: tokens.muted }),
   )
 }
 
@@ -373,7 +304,7 @@ export const compare: DiagramType<CompareModel> = {
   keywords: ['compare', 'before-after', 'beforeafter', 'versus'],
   title: 'Compare',
   summary:
-    'Two to four columns side by side with arrows between them; `before-after` greys the old and greens the new.',
+    'Two to four columns side by side with arrows between them; `before-after` marks the old grey and the new green.',
   guide: {
     useWhen: 'two to four options or states sit side by side and the contrast is the point.',
     syntax: `
@@ -393,15 +324,15 @@ compare "Title" style=vs
   Fewer than 2 is an error; a fifth warns.
 - **Items** are the lines indented under a column. An item's note shows under its label. An
   item's \`#color\` is ignored, and so are lines nested under it.
-- **Keywords:** \`compare\` colors columns from the palette in order. \`before-after\` (or
-  \`beforeafter\`) makes the first column grey, the last green and any middle ones blue; you
+- **Keywords:** \`compare\` gives each column the next palette color, as a rule under its heading.
+  \`before-after\` (or \`beforeafter\`) makes the first grey, the last green and any middle ones blue; you
   still name the columns yourself ("Before", "After"). \`versus\` is \`compare\` with \`style=vs\`.
 - **Between columns:** an arrow from each column to the next, so put the old or current state
-  first. \`style=vs\` on the header puts a "vs" badge there instead. Any other \`style\` value is
+  first. \`style=vs\` on the header puts "vs" there instead. Any other \`style\` value is
   ignored.
 - **Rows:** when every column has the same number of items, the items line up in rows: item 1
   of each column at one height, item 2 at the next. With arrows, each row gets its own small
-  arrow; otherwise there's one large arrow per gap. \`rows=false\` on the header turns this off;
+  arrow; otherwise there's one arrow per gap. \`rows=false\` on the header turns this off;
   \`!rows\` or \`rows=true\` turns it on. Any \`rows\` value other than \`false\` turns it on, even
   \`rows=no\`.
 - **Colors:** \`#color\` on a column overrides its color. It takes a name (\`red\`, \`coral\`,

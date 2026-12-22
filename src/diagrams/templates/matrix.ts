@@ -2,7 +2,7 @@ import { arrowHead, roundedRect } from '../../core/geometry.ts'
 import { type Diagnostic, indentTree, readLines, type TreeNode, unquote } from '../../core/parse.ts'
 import { g, h, n } from '../../core/svg.ts'
 import type { Context, DiagramType, Drawing, Parsed } from '../../core/types.ts'
-import { corner as cornerRadius, OUTLINE, type Swatch, WEIGHT } from '../../theme/index.ts'
+import { corner as cornerRadius, OUTLINE, outlineOf, type Swatch, WEIGHT } from '../../theme/index.ts'
 import {
   Bounds,
   blockHeight,
@@ -14,6 +14,7 @@ import {
   type Item,
   LABEL,
   NOTE,
+  plainChip,
   poles,
   readHead,
   readItem,
@@ -73,9 +74,6 @@ const CORNER_WORDS: Record<string, Corner> = {
   q3: 'bl',
   q4: 'br',
 }
-
-/** Default hue per corner: green for the sweet spot, blue, amber, coral for the worst. */
-const CORNER_INDEX: Record<Corner, number> = { tl: 1, tr: 2, bl: 3, br: 0 }
 
 interface Reading {
   model: MatrixModel
@@ -182,7 +180,8 @@ export function parseMatrix(source: string): Parsed<MatrixModel> {
 interface Cell {
   corner: Corner
   quadrant?: Quadrant
-  swatch: Swatch
+  /** The author's color; a quadrant without one stays plain. */
+  swatch: Swatch | null
   heading: string[]
   note: string[]
   chips: ChipSize[]
@@ -205,7 +204,7 @@ function measureCells({ model, ctx }: { model: MatrixModel; ctx: Context }): Cel
     return {
       corner,
       quadrant,
-      swatch: tone({ tokens: ctx.tokens, color: quadrant?.color, index: CORNER_INDEX[corner] }),
+      swatch: quadrant?.color ? tone({ tokens: ctx.tokens, color: quadrant.color, index: 0 }) : null,
       heading: quadrant
         ? kit.wrap(quadrant.label, { size: LABEL + 1, weight: WEIGHT.heading, max: inner })
         : [],
@@ -228,35 +227,43 @@ export function renderMatrix(model: MatrixModel, ctx: Context): Drawing {
   const { tokens } = ctx
   const cells = measureCells({ model, ctx })
   const pointRoom = model.points.length ? 120 : 0
-  const cellH = Math.max(150 + pointRoom / 2, ...cells.map((cell) => cellHeight({ cell, ctx })))
+  const rowH = (row: Corner[]) =>
+    Math.max(
+      130 + pointRoom / 2,
+      ...cells.filter((c) => row.includes(c.corner)).map((cell) => cellHeight({ cell, ctx })),
+    )
+  const natural = { top: rowH(['tl', 'tr']), bottom: rowH(['bl', 'br']) }
+  const even = Math.max(natural.top, natural.bottom)
+  const rows = model.points.length ? { top: even, bottom: even } : natural
   const cellW = CELL_W + pointRoom / 2
-  const size = { w: cellW * 2, h: cellH * 2 }
+  const size = { w: cellW * 2, h: rows.top + rows.bottom }
   const bounds = new Bounds()
   bounds.add({ x: 0, y: 0, ...size })
   const origin = (corner: Corner) => ({
     x: corner === 'tl' || corner === 'bl' ? 0 : cellW,
-    y: corner === 'tl' || corner === 'tr' ? 0 : cellH,
+    y: corner === 'tl' || corner === 'tr' ? 0 : rows.top,
   })
-  const outline = roundedRect({ x: 0, y: 0, ...size, r: cornerRadius({ tokens, r: 16 }) })
+  const outline = roundedRect({ x: 0, y: 0, ...size, r: cornerRadius({ tokens, r: 10 }) })
   const clip = h('path', { d: outline })
-  const fills = cells.map((cell) =>
-    h('rect', {
-      ...origin(cell.corner),
+  const fills = cells.map((cell) => {
+    const at = origin(cell.corner)
+    return h('rect', {
+      ...at,
       width: cellW,
-      height: cellH,
-      fill: wash({ tokens, swatch: cell.swatch }),
-    }),
-  )
+      height: at.y ? rows.bottom : rows.top,
+      fill: cell.swatch ? wash({ tokens, swatch: cell.swatch }) : tokens.surface,
+    })
+  })
   const grid = [
     h('path', {
-      d: `M${n(cellW)} 0V${n(size.h)}M0 ${n(cellH)}H${n(size.w)}`,
-      stroke: tokens.bg,
-      'stroke-width': 6,
+      d: `M${n(cellW)} 0V${n(size.h)}M0 ${n(rows.top)}H${n(size.w)}`,
+      stroke: tokens.border,
+      'stroke-width': 1,
     }),
     h('path', {
       d: outline,
       fill: 'none',
-      stroke: tokens.border,
+      stroke: outlineOf(tokens),
       'stroke-width': OUTLINE.thin,
     }),
   ]
@@ -282,6 +289,7 @@ export function renderMatrix(model: MatrixModel, ctx: Context): Drawing {
     title: model.title,
     body,
     bounds,
+    align: 'start',
     defs: h('clipPath', { id }, clip),
   })
 }
@@ -330,7 +338,9 @@ function cellContent({
         x: x + PAD + cell.chipAt[i].x,
         y: chipsTop + cell.chipAt[i].y,
         size,
-        swatch: { ...cell.swatch, soft: ctx.tokens.surface },
+        swatch: cell.swatch
+          ? { ...cell.swatch, soft: ctx.tokens.surface }
+          : plainChip(ctx.tokens),
       }),
     ),
   )
@@ -352,7 +362,7 @@ function axes({
   const say = sayer(kit)
   const parts: string[] = []
   const style = { size: NOTE, weight: WEIGHT.heading }
-  const line = { stroke: tokens.muted, 'stroke-width': 1.6, 'stroke-linecap': 'round' as const }
+  const line = { stroke: tokens.muted, 'stroke-width': 1.25, 'stroke-linecap': 'round' as const }
   if (model.x) {
     const y = size.h + 16
     parts.push(
@@ -583,17 +593,17 @@ matrix "Title"
   the free corners in order: top-left, top-right, bottom-left, bottom-right. A fifth quadrant
   warns and is dropped. If two quadrants name the same corner, only the first is drawn, with no
   warning.
-- **Items** are the lines indented under a quadrant, drawn as chips in its color. Only the label
+- **Items** are the lines indented under a quadrant, drawn as plain chips. Only the label
   shows: an item's note, \`#color\` and \`@\` are ignored, and so are lines nested under it.
 - **Points:** an unindented \`Label @ x,y\`, each from 0 to 1 (x: left to right, y: bottom to
   top). Mermaid's \`Label: [0.3, 0.6]\` works too. A point needs both numbers: \`Label @ 0.3\`
   becomes a quadrant with that whole text as its name. Indented under a quadrant it becomes a
-  chip. A point takes the color of the quadrant it lands in, or its own \`#color\`. Its note isn't
+  chip. A point takes its own \`#color\`, else its quadrant's, else the accent. Its note isn't
   shown. A point's label goes to the right of its dot, or moves left, above or below to keep clear
   of other labels and of each quadrant's name, note and chips. The dots themselves never move, so
   a dot placed on a quadrant's name still covers it.
 - You need at least one quadrant or one point. Quadrants and points can be mixed.
-- **Colors:** each corner has its own default. \`#color\` takes a name (\`red\`, \`coral\`,
+- **Colors:** quadrants are plain; \`#color\` tints one, so use it to single one out. It takes a name (\`red\`, \`coral\`,
   \`orange\`, \`amber\`, \`yellow\`, \`lime\`, \`green\`, \`moss\`, \`teal\`, \`cyan\`, \`sky\`, \`blue\`,
   \`indigo\`, \`violet\`, \`purple\`, \`magenta\`, \`pink\`, \`rose\`, \`brown\`, \`grey\`) or a hex
   value like \`#e4572e\`.

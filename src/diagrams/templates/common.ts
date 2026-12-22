@@ -375,7 +375,8 @@ export class Bounds {
 
 /**
  * Wraps a scene under its title. The scene's extents are shifted to sit inside the margin, and the
- * narrower of title and scene is centered on the other.
+ * narrower of title and scene is centered on the other, or both start at the left with
+ * `align: 'start'`, for scenes built on a grid.
  */
 export function frame({
   ctx,
@@ -383,12 +384,14 @@ export function frame({
   body,
   bounds,
   defs,
+  align = 'middle',
 }: {
   ctx: Context
   title: string
   body: string
   bounds: Bounds
   defs?: string
+  align?: 'start' | 'middle'
 }): Drawing {
   const say = sayer(ctx.text)
   const sceneW = bounds.x1 - bounds.x0
@@ -397,7 +400,8 @@ export function frame({
   const inner = Math.max(sceneW, titleW)
   const top = title ? 70 : MARGIN
   const width = inner + MARGIN * 2
-  const dx = MARGIN + (inner - sceneW) / 2 - bounds.x0
+  const start = align === 'start'
+  const dx = MARGIN + (start ? 0 : (inner - sceneW) / 2) - bounds.x0
   const dy = top - bounds.y0
   return {
     width,
@@ -406,8 +410,9 @@ export function frame({
       {},
       title
         ? say({
-            x: width / 2,
+            x: start ? MARGIN : width / 2,
             y: 38,
+            anchor: align,
             lines: [title],
             size: TITLE,
             weight: WEIGHT.title,

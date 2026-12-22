@@ -82,6 +82,9 @@ interface Node extends Box {
 }
 
 const STAGE = 14
+/** Room above the label for the stage's number. */
+const NUMBER_H = 13
+const ARROW_GAP = 7
 
 /** Half the extent of a w×h box along a unit direction at `angle`. */
 function reach({ w, h: height, angle }: { w: number; h: number; angle: number }): number {
@@ -92,13 +95,14 @@ function reach({ w, h: height, angle }: { w: number; h: number; angle: number })
 function measure({ model, ctx }: { model: CycleModel; ctx: Context }): Box[] {
   const kit = ctx.text
   const style = { size: STAGE, weight: WEIGHT.body }
-  const raw = model.stages.map((item, i) => {
+  const raw = model.stages.map((item) => {
     const lines = balance({ kit, text: item.label, style, max: 92 })
     const textW = Math.max(...lines.map((l) => kit.width(l, style)))
     const textH = blockHeight({ kit, count: lines.length, size: STAGE })
     const own = item.color && swatchFor({ tokens: ctx.tokens, color: item.color })
     const swatch = own || ctx.tokens.accent
-    const r = Math.hypot(textW / 2, textH / 2) + 11
+    const number = model.numbered ? NUMBER_H : 0
+    const r = Math.hypot(textW / 2, textH / 2 + number) + 10
     return { item, swatch, lines, w: r * 2, h: r * 2 }
   })
   const radius = Math.min(70, Math.max(44, ...raw.map((s) => s.w / 2)))
@@ -150,23 +154,17 @@ export function renderCycle(model: CycleModel, ctx: Context): Drawing {
   })
   const bounds = new Bounds()
   bounds.add({ x: -ring - 4, y: -ring - 4, w: ring * 2 + 8, h: ring * 2 + 8 })
-  const track = h('circle', {
-    cx: 0,
-    cy: 0,
-    r: ring,
-    fill: 'none',
-    stroke: ctx.tokens.border,
-    'stroke-width': 1.2,
-    'stroke-dasharray': '2 6',
-    'stroke-linecap': 'round',
-  })
   const back = [
-    track,
     ...nodes.map((node, i) => link({ ctx, model, from: node, to: nodes[(i + 1) % count], ring })),
-    hub({ ctx, model, label: hubText, radius: ring - intrusion - gap }),
+    hub({ ctx, label: hubText }),
   ]
   const front = nodes.map((node, i) => stage({ ctx, model, node, index: i, bounds }))
   return frame({ ctx, title: model.title, body: g({}, ...back, ...front), bounds })
+}
+
+/** Half the angle a stage takes up on the ring, with a small gap beside it. */
+function spread({ node, ring }: { node: Node; ring: number }): number {
+  return 2 * Math.asin(Math.min(1, node.w / 4 / ring)) + ARROW_GAP / ring
 }
 
 /** The curved arrow along the ring from one stage to the next. */
@@ -183,11 +181,9 @@ function link({
   to: Node
   ring: number
 }): string {
-  const { tokens } = ctx
   const span = (Math.PI * 2) / model.stages.length
-  const mid = from.angle + span / 2 + Math.PI / 2
-  const start = from.angle + (reach({ ...from, angle: mid }) + 9) / ring
-  const end = from.angle + span - (reach({ ...to, angle: mid }) + 9) / ring
+  const start = from.angle + spread({ node: from, ring })
+  const end = from.angle + span - spread({ node: to, ring })
   if (end - start < 0.05) return ''
   const size = 11
   const lineEnd = end - (size * 0.55) / ring
@@ -200,54 +196,31 @@ function link({
     h('path', {
       d: `M${n(a.x)} ${n(a.y)}A${n(ring)} ${n(ring)} 0 ${large} 1 ${n(b.x)} ${n(b.y)}`,
       fill: 'none',
-      stroke: from.swatch.stroke,
-      'stroke-width': 3,
+      stroke: ctx.tokens.muted,
+      'stroke-width': 1.75,
       'stroke-linecap': 'round',
     }),
     h('path', {
       d: arrowHead({ tip, angle: end + Math.PI / 2, size }),
-      fill: from.swatch.strong,
+      fill: ctx.tokens.muted,
     }),
   )
 }
 
-/** The label in the middle, on a plain disc. */
-function hub({
-  ctx,
-  model,
-  label,
-  radius,
-}: {
-  ctx: Context
-  model: CycleModel
-  label: Hub
-  radius: number
-}): string {
-  const { tokens } = ctx
-  if (!model.center) return ''
-  const disc = Math.min(radius, label.need + 6)
-  return g(
-    {},
-    h('circle', {
-      cx: 0,
-      cy: 0,
-      r: disc,
-      fill: tokens.surface,
-      stroke: tokens.border,
-      'stroke-width': OUTLINE.thin,
-    }),
-    sayer(ctx.text)({
-      x: 0,
-      y: 0,
-      lines: label.lines,
-      size: label.size,
-      weight: WEIGHT.title,
-      fill: tokens.fg,
-    }),
-  )
+/** The label in the middle of the ring. */
+function hub({ ctx, label }: { ctx: Context; label: Hub }): string {
+  if (!label.lines.length) return ''
+  return sayer(ctx.text)({
+    x: 0,
+    y: 0,
+    lines: label.lines,
+    size: label.size,
+    weight: WEIGHT.heading,
+    fill: ctx.tokens.muted,
+  })
 }
 
-/** One stage: its circle, its number badge and its note. */
+/** One stage: its circle, its number and its note. */
 function stage({
   ctx,
   model,
@@ -274,34 +247,23 @@ function stage({
     'stroke-width': OUTLINE.thin,
     filter: 'url(#mm-shadow)',
   })
-  const badgeAt = polar({ cx: at.x, cy: at.y, r: node.w / 2, angle: -Math.PI * 0.75 })
+  const labelH = blockHeight({ kit: ctx.text, count: node.lines.length, size: STAGE })
   const badge = model.numbered
-    ? g(
-        {},
-        h('circle', {
-          cx: badgeAt.x,
-          cy: badgeAt.y,
-          r: 11,
-          fill: tokens.surface,
-          stroke: swatch.stroke,
-          'stroke-width': OUTLINE.thin,
-        }),
-        say({
-          x: badgeAt.x,
-          y: badgeAt.y,
-          lines: [String(index + 1)],
-          size: 11,
-          weight: WEIGHT.heading,
-          fill: swatch.strong,
-        }),
-      )
+    ? say({
+        x: at.x,
+        y: at.y - labelH / 2 - NUMBER_H / 2,
+        lines: [String(index + 1)],
+        size: 12,
+        weight: WEIGHT.heading,
+        fill: swatch.strong,
+      })
     : ''
   return g(
     {},
     shape,
     say({
       x: at.x,
-      y: at.y,
+      y: at.y + (model.numbered ? NUMBER_H / 2 : 0),
       lines: node.lines,
       size: STAGE,
       weight: WEIGHT.body,
@@ -363,8 +325,8 @@ cycle "Title" !plain                  %% !plain hides the step numbers
   stage. Keep stage labels to a few words: they wrap inside a small circle. Put detail in the note.
 - **Color:** \`#name\` (\`red\`, \`coral\`, \`orange\`, \`amber\`, \`yellow\`, \`lime\`, \`green\`,
   \`moss\`, \`teal\`, \`cyan\`, \`sky\`, \`blue\`, \`indigo\`, \`violet\`, \`purple\`, \`magenta\`,
-  \`pink\`, \`rose\`, \`brown\`, \`grey\`) or \`#hex\` at the end of a line. Without one, stages take
-  the theme's colors in turn.
+  \`pink\`, \`rose\`, \`brown\`, \`grey\`) or \`#hex\` at the end of a line. Without one, every
+  stage takes the accent color.
 - **Read from the end of a line:** a trailing \`#color\` (palette name or hex), \`!word\` or
   \`key=value\` is taken as an option, not text; any other \`#word\`, like \`Ship #launch\`, stays
   in the text. Quote a label to keep a trailing \`!word\` or \`key=value\`, or a \`: \` in it.

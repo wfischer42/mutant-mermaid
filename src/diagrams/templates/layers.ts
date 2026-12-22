@@ -2,7 +2,8 @@ import { roundedRect } from '../../core/geometry.ts'
 import { type Diagnostic, indentTree, readLines } from '../../core/parse.ts'
 import { g, h, n } from '../../core/svg.ts'
 import type { Context, DiagramType, Drawing, Parsed } from '../../core/types.ts'
-import { corner, OUTLINE, type Swatch, WEIGHT } from '../../theme/index.ts'
+import { mix } from '../../theme/color.ts'
+import { corner, OUTLINE, outlineOf, type Swatch, WEIGHT } from '../../theme/index.ts'
 import {
   Bounds,
   blockHeight,
@@ -21,6 +22,7 @@ import {
   readHues,
   readItem,
   sayer,
+  uid,
 } from './common.ts'
 
 /**
@@ -74,7 +76,8 @@ export function parseLayers(source: string): Parsed<LayersModel> {
   }
 }
 
-const GAP = 6
+/** The width of a stack whose layers carry only names. */
+const BARE_W = 320
 
 interface Band {
   layer: Layer
@@ -95,11 +98,12 @@ function numberOf({ model, index }: { model: LayersModel; index: number }): stri
 
 function measureBands({ model, ctx }: { model: LayersModel; ctx: Context }) {
   const kit = ctx.text
-  const labelStyle = { size: LABEL + 1, weight: WEIGHT.heading }
-  const badge = model.numbering === 'none' ? 0 : 34
+  const labelStyle = { size: LABEL, weight: WEIGHT.heading }
+  const badge = model.numbering === 'none' ? 0 : 26
   const labelW = Math.max(...model.layers.map((l) => kit.width(l.label, labelStyle))) + badge + 40
+  const bare = model.layers.every((l) => !l.note && !l.items.length)
   const contentW = Math.max(
-    300,
+    260,
     ...model.layers.map((l) => (l.note ? Math.min(380, kit.width(l.note, { size: NOTE })) : 0)),
   )
   const bands: Band[] = model.layers.map((layer, index) => {
@@ -123,67 +127,83 @@ function measureBands({ model, ctx }: { model: LayersModel; ctx: Context }) {
       chips,
       chipAt: packed.at,
       chipsH: packed.h,
-      height: Math.max(56, content + 28),
+      height: Math.max(52, content + 28),
     }
   })
-  return { bands, labelW, contentW, badge }
+  return { bands, labelW, contentW, badge, bare }
 }
 
+/**
+ * One block of layers resting on each other: hairlines between them, the name column deepening
+ * toward the base. Names alone fill the whole width.
+ */
 function renderStack(model: LayersModel, ctx: Context): Drawing {
   const { tokens, text: kit } = ctx
   const say = sayer(kit)
-  const { bands, labelW, contentW, badge } = measureBands({ model, ctx })
-  const width = labelW + contentW + 40
-  const bounds = new Bounds()
+  const { bands, labelW, contentW, badge, bare } = measureBands({ model, ctx })
+  const width = bare ? Math.max(BARE_W, labelW) : labelW + contentW + 40
+  const nameW = bare ? width : labelW
+  const total = bands.reduce((sum, band) => sum + band.height, 0)
+  const outline = roundedRect({ x: 0, y: 0, w: width, h: total, r: corner({ tokens, r: 10 }) })
+  const id = uid({ ctx, prefix: 'mm-stack' })
+  const fills: string[] = []
+  const rules: string[] = []
   const parts: string[] = []
   let y = 0
-  const r = corner({ tokens, r: 10 })
   bands.forEach((band, i) => {
-    const { swatch } = band
     const mid = y + band.height / 2
-    parts.push(
-      h('path', {
-        d: roundedRect({ x: 0, y, w: width, h: band.height, r }),
-        fill: tokens.surface,
-      }),
-      h('path', {
-        d: roundedRect({ x: 0, y, w: labelW, h: band.height, r }),
-        fill: swatch.fill,
-      }),
-      h('path', {
-        d: `M${n(labelW)} ${n(y + 0.7)}V${n(y + band.height - 0.7)}`,
-        stroke: tokens.border,
-        'stroke-width': 1,
-      }),
-      h('path', {
-        d: roundedRect({ x: 0, y, w: width, h: band.height, r }),
-        fill: 'none',
-        stroke: tokens.border,
-        'stroke-width': OUTLINE.thin,
-      }),
-    )
+    fills.push(h('rect', { x: 0, y, width: nameW, height: band.height, fill: band.swatch.fill }))
+    if (i) rules.push(`M0 ${n(y)}H${n(width)}`)
     const number = numberOf({ model, index: i })
     if (number)
       parts.push(
-        h('circle', { cx: 28, cy: mid, r: 11, fill: 'none', stroke: swatch.stroke }),
-        say({ x: 28, y: mid, lines: [number], size: 12, weight: WEIGHT.heading, fill: swatch.strong }),
+        say({
+          x: 20,
+          y: mid,
+          lines: [number],
+          size: NOTE,
+          weight: WEIGHT.heading,
+          fill: band.swatch.strong,
+          anchor: 'start',
+        }),
       )
     parts.push(
       say({
         x: 20 + badge,
         y: mid,
         lines: [band.layer.label],
-        size: LABEL + 1,
+        size: LABEL,
         weight: WEIGHT.heading,
         fill: tokens.fg,
         anchor: 'start',
       }),
+      bandContent({ ctx, band, x: labelW + 20, y }),
     )
-    parts.push(bandContent({ ctx, band, x: labelW + 20, y }))
-    y += band.height + GAP
+    y += band.height
   })
-  bounds.add({ x: 0, y: 0, w: width, h: y - GAP })
-  return frame({ ctx, title: model.title, body: g({}, ...parts), bounds })
+  const bounds = new Bounds()
+  bounds.add({ x: 0, y: 0, w: width, h: total })
+  const body = g(
+    {},
+    h('path', { d: outline, fill: tokens.surface }),
+    g({ 'clip-path': `url(#${id})` }, ...fills),
+    h('path', { d: rules.join(''), stroke: tokens.border, 'stroke-width': 1 }),
+    h('path', {
+      d: outline,
+      fill: 'none',
+      stroke: outlineOf(tokens),
+      'stroke-width': OUTLINE.thin,
+    }),
+    ...parts,
+  )
+  return frame({
+    ctx,
+    title: model.title,
+    body,
+    bounds,
+    align: 'start',
+    defs: h('clipPath', { id }, h('path', { d: outline })),
+  })
 }
 
 /** A band's note and chips, vertically centered in the band. */
@@ -252,7 +272,7 @@ function renderOnion(model: LayersModel, ctx: Context): Drawing {
   const radii = model.layers.map((_, i) => base + (count - 1 - i) * ring)
   const outer = radii[0]
   const hasNotes = notes.some((l) => l.length)
-  const noteX = outer + 48
+  const noteX = outer + 40
   const bounds = new Bounds()
   bounds.add({ x: -outer, y: -outer, w: outer * 2, h: outer * 2 })
   const parts: string[] = []
@@ -264,13 +284,12 @@ function renderOnion(model: LayersModel, ctx: Context): Drawing {
         cy: 0,
         r: radii[i],
         fill: swatch.fill,
-        stroke: swatch.stroke,
+        stroke: mix({ from: swatch.fill, to: swatch.stroke, amount: 0.6 }),
         'stroke-width': OUTLINE.thin,
       }),
     )
   })
   model.layers.forEach((layer, i) => {
-    const swatch = ramp({ tokens, color: layer.color, index: i, count, hues: model.hues })
     const labelY = i === count - 1 ? 0 : -(radii[i] - ring / 2)
     const number = numberOf({ model, index: i })
     const label = number ? `${number}  ${layer.label}` : layer.label
@@ -288,13 +307,10 @@ function renderOnion(model: LayersModel, ctx: Context): Drawing {
     const from = kit.width(label, labelStyle) / 2 + 10
     parts.push(
       h('path', {
-        d: `M${n(from)} ${n(labelY)}H${n(noteX - 22)}`,
-        stroke: swatch.stroke,
+        d: `M${n(from)} ${n(labelY)}H${n(noteX - 10)}`,
+        stroke: outlineOf(tokens),
         'stroke-width': 1,
-        'stroke-dasharray': '1.5 3',
-        'stroke-linecap': 'round',
       }),
-      h('circle', { cx: noteX - 14, cy: labelY, r: 4, fill: swatch.stroke }),
       say({
         x: noteX,
         y: labelY,
@@ -329,7 +345,7 @@ layers "Title" !numbered              %% !numbered counts layers from the top
   Presentation : what users touch     %% layer : note
     React                             %% a chip in that layer
     CSS
-  Application #violet                 %% #color tints the band
+  Application #violet                 %% #color tints the layer
   Data : storage and caches           %% the last line is the bottom layer
 \`\`\`
 
@@ -343,8 +359,8 @@ layers "Title" !numbered              %% !numbered counts layers from the top
   for no numbers. Either way, write the layers top to bottom.
 - **Note:** text after \`: \` (colon, then a space) is shown in the band beside the label. Keep
   layer labels short; they don't wrap.
-- **Chips** are one level under a layer: one per line, drawn as pills in the band in the layer's
-  color. Only the chip's label shows; a chip's note or color is ignored, and deeper indentation
+- **Chips** are one level under a layer: one per line, drawn as plain pills in the
+  band. Only the chip's label shows; a chip's note or color is ignored, and deeper indentation
   is ignored. In an onion, a layer's note and chips are joined into one note ("note — chip ·
   chip") to the right of the rings.
 - **Color:** \`#name\` (\`red\`, \`coral\`, \`orange\`, \`amber\`, \`yellow\`, \`lime\`, \`green\`,
