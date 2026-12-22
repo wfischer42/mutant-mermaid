@@ -411,6 +411,7 @@ function drawLane({ frame, index }: { frame: VFrame; index: number }) {
   }
 }
 
+/** The dashed line at `now`, then its tag. The line goes behind the bars, so it never crosses text. */
 function drawNow(frame: VFrame): string[] {
   const { scale, model, ctx, axisX } = frame
   const inRange = model.now > scale.t0 && model.now < scale.t1
@@ -542,14 +543,16 @@ export function renderVertical(model: DatedTimeline, ctx: Context): Drawing {
         fill: ctx.tokens.fg,
       })
     : ''
+  const [nowLine = '', ...nowTag] = drawNow(frame)
   const body = [
     ...drawEras(frame),
     ...drawLaneRules(frame),
     ...drawGrid(frame),
     ...drawMajorGuides(frame),
+    nowLine,
     ...lanes.map((l) => l.body),
     ...drawAxis(frame),
-    ...drawNow(frame),
+    ...nowTag,
     footer.body,
     drawPinned({ frame, title }),
   ].join('')

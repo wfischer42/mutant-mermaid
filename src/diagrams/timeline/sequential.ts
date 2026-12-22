@@ -3,7 +3,7 @@ import { target } from '../../core/hooks.ts'
 import { h, n, text } from '../../core/svg.ts'
 import { balance } from '../../core/text.ts'
 import type { Context, Drawing } from '../../core/types.ts'
-import { corner, OUTLINE, pick, type Swatch, swatchFor, WEIGHT } from '../../theme/index.ts'
+import { corner, OUTLINE, outlineOf, pick, type Swatch, swatchFor, WEIGHT } from '../../theme/index.ts'
 import { periodIds, type SequentialTimeline } from './syntax.ts'
 
 /**
@@ -36,7 +36,7 @@ export interface Group {
   swatch: Swatch
 }
 
-/** Sections, or one group per period when there are none (Mermaid colors each period then). */
+/** Sections, or one group per period, all in the accent color, when there are none. */
 export function groupsOf({ model, ctx }: { model: SequentialTimeline; ctx: Context }): Group[] {
   const { tokens } = ctx
   const swatch = ({ index, color }: { index: number; color?: string }) =>
@@ -46,7 +46,7 @@ export function groupsOf({ model, ctx }: { model: SequentialTimeline; ctx: Conte
       label: '',
       first: i,
       last: i,
-      swatch: swatch({ index: i }),
+      swatch: tokens.accent,
     }))
   const groups: Group[] = []
   model.periods.forEach((period, i) => {
@@ -183,19 +183,10 @@ function drawSections({
         fill: group.swatch.fill,
         opacity: ctx.tokens.dark ? 0.7 : 1,
       }),
-      h('path', {
-        d: roundedRect({
-          x: x + 6,
-          y: rows.sectionTop + 6,
-          w: w - 12,
-          h: 28,
-          r: corner({ tokens: ctx.tokens, r: 9 }),
-        }),
-        fill: group.swatch.soft,
-      }),
       text({
-        x: x + w / 2,
+        x: x + 14,
         y: rows.sectionTop + 20,
+        anchor: 'start',
         lines: [name],
         size: SIZES.section,
         weight: WEIGHT.heading,
@@ -217,13 +208,13 @@ function drawAxis({ ctx, columns, rows }: { ctx: Context; columns: Column[]; row
     h('path', {
       d: `M${n(x0)} ${n(y)}H${n(x1)}`,
       stroke: ctx.tokens.faint,
-      'stroke-width': 2.5,
+      'stroke-width': 1.75,
       'stroke-linecap': 'round',
     }),
     h('path', {
       d: `M${n(x1 - 7)} ${n(y - 6)}L${n(x1 + 1)} ${n(y)}L${n(x1 - 7)} ${n(y + 6)}`,
       stroke: ctx.tokens.faint,
-      'stroke-width': 2.5,
+      'stroke-width': 1.75,
       'stroke-linecap': 'round',
       'stroke-linejoin': 'round',
       fill: 'none',
@@ -297,9 +288,9 @@ function drawColumn({
           h: rows.pillHeight,
           r: corner({ tokens, r: rows.pillHeight / 2 }),
         }),
-        fill: sw.strong,
-        stroke: tokens.bg,
-        'stroke-width': 3,
+        fill: sw.soft,
+        stroke: sw.stroke,
+        'stroke-width': OUTLINE.thin,
       }),
       text({
         x: cx,
@@ -307,7 +298,7 @@ function drawColumn({
         lines: column.pill,
         size: SIZES.period,
         weight: WEIGHT.heading,
-        fill: tokens.bg,
+        fill: sw.ink,
         lineHeight: ctx.text.lineHeight({ size: SIZES.period }),
         shift: ctx.text.baselineShift({ size: SIZES.period }),
       }),
@@ -321,18 +312,17 @@ function drawColumn({
         target({ id: column.ids.events[i] ?? '', kind: 'event', tint: sw.stroke }),
         h('path', {
           d: cardShape({ ctx, x: column.x, y: tops[i], w: column.width, hh }),
-          fill: sectioned ? tokens.surface : sw.fill,
-          stroke: sw.soft,
+          fill: tokens.surface,
+          stroke: sectioned ? sw.stroke : outlineOf(tokens),
           'stroke-width': OUTLINE.thin,
-          filter: 'url(#mm-shadow)',
-        }),
+          }),
         text({
           x: cx,
           y: tops[i] + hh / 2,
           lines,
           size: SIZES.event,
           weight: WEIGHT.body,
-          fill: sw.ink,
+          fill: tokens.fg,
           lineHeight: rows.lineHeight,
           shift: ctx.text.baselineShift({ size: SIZES.event }),
         }),

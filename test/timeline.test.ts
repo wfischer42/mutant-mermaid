@@ -311,6 +311,13 @@ describe('timeline render', () => {
     expect(dated.width).toBeGreaterThan(400)
   })
 
+  it.each(['LR', 'TD'])('draws the now line behind the bars (%s)', async (direction) => {
+    const source = `timeline ${direction} "Plan" now=2026-06-15\n  lane Work\n    span Build 2026-01 .. 2026-12`
+    const { svg } = await render(source)
+    expect(svg).toContain('stroke-dasharray="4 3"')
+    expect(svg.indexOf('stroke-dasharray="4 3"')).toBeLessThan(svg.indexOf('>Build<'))
+  })
+
   it('scrolls a wide timeline sideways with its lane names pinned', async () => {
     const events = Array.from({ length: 30 }, (_, i) => `    event Event number ${i} ${1950 + i}`)
     const source = `timeline "Wide" length=wide now=2026\n  lane Things\n${events.join('\n')}`

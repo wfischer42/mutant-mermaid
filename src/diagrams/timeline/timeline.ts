@@ -178,7 +178,7 @@ timeline TD
   so \`10:30\` stays whole.
 - A line starting with \`:\` adds events to the period above it.
 - \`section Name #color\` groups the periods under it into a colored band. Periods before the
-  first section are ungrouped. With no sections, each period takes its own color.
+  first section are ungrouped. With no sections, every period takes the accent color.
 - \`title Text\` and \`note Text\` work as in ours. \`accTitle\` and \`accDescr\` lines are ignored.
 - Every other line becomes a period, even with no colon, so a typo shows up as an empty
   period, not an error.

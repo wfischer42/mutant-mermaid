@@ -734,6 +734,7 @@ function drawAxis(frame: Frame): string[] {
   return parts
 }
 
+/** The dashed line at `now`, then its tag. The line goes behind the bars, so it never crosses text. */
 function drawNow(frame: Frame): string[] {
   const { scale, model, ctx } = frame
   const inRange = model.now > scale.t0 && model.now < scale.t1
@@ -812,14 +813,16 @@ export function renderDated(model: DatedTimeline, ctx: Context): Drawing {
       })
     : ''
   const right = Math.max(frame.scale.x1, ...frame.lanes.map((l) => l.extent.r))
+  const [nowLine = '', ...nowTag] = drawNow(frame)
   const body = [
     ...drawEras(frame),
     ...frame.lanes.map((_, index) => drawLaneRule({ frame, index, top: tops[index] })),
     ...drawGrid(frame),
     ...drawMajorGuides({ frame, tops }),
+    nowLine,
     ...lanes.map((l) => l.body),
     ...drawAxis(frame),
-    ...drawNow(frame),
+    ...nowTag,
     notes.body,
     drawPinned({ frame, tops, title }),
   ].join('')

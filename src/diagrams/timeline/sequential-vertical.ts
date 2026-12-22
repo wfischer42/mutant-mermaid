@@ -3,7 +3,7 @@ import { target } from '../../core/hooks.ts'
 import { h, n, text } from '../../core/svg.ts'
 import { balance } from '../../core/text.ts'
 import type { Context, Drawing } from '../../core/types.ts'
-import { corner, OUTLINE, type Swatch, WEIGHT } from '../../theme/index.ts'
+import { corner, OUTLINE, outlineOf, type Swatch, WEIGHT } from '../../theme/index.ts'
 import {
   CARD_GAP,
   CARD_PAD,
@@ -178,16 +178,6 @@ function drawBandHeads({ ctx, layout }: { ctx: Context; layout: Plan }): string[
   const w = layout.right + 16 - x
   return layout.bands.map(({ group, top }) =>
     [
-      h('path', {
-        d: roundedRect({
-          x: x + 6,
-          y: top + 6,
-          w: w - 12,
-          h: 28,
-          r: corner({ tokens: ctx.tokens, r: 9 }),
-        }),
-        fill: group.swatch.soft,
-      }),
       text({
         x: x + 18,
         y: top + 20,
@@ -215,7 +205,7 @@ function drawSpine({ ctx, layout }: { ctx: Context; layout: Plan }): string {
   const x = layout.spine
   const y0 = first.pillTop - 6
   const y1 = last.bottom + 14
-  const style = { stroke: ctx.tokens.faint, 'stroke-width': 2.5, 'stroke-linecap': 'round' }
+  const style = { stroke: ctx.tokens.faint, 'stroke-width': 1.75, 'stroke-linecap': 'round' }
   return (
     h('path', { d: `M${n(x)} ${n(y0)}V${n(y1)}`, ...style }) +
     h('path', {
@@ -235,17 +225,16 @@ function drawCards({ ctx, row, sectioned }: { ctx: Context; row: Row; sectioned:
       target({ id: row.ids.events[i] ?? '', kind: 'event', tint: row.swatch.stroke }),
       h('path', {
         d: cardShape({ ctx, x: c.x, y: c.y, w: c.w, hh: c.h }),
-        fill: sectioned ? ctx.tokens.surface : row.swatch.fill,
-        stroke: row.swatch.soft,
+        fill: ctx.tokens.surface,
+        stroke: sectioned ? row.swatch.stroke : outlineOf(ctx.tokens),
         'stroke-width': OUTLINE.thin,
-        filter: 'url(#mm-shadow)',
       }),
       text({
         x: c.x + c.w / 2,
         y: c.y + c.h / 2,
         lines: c.lines,
         ...EVENT_STYLE,
-        fill: row.swatch.ink,
+        fill: ctx.tokens.fg,
         lineHeight: lh,
         shift: ctx.text.baselineShift({ size: SIZES.event }),
       }),
@@ -283,16 +272,16 @@ function drawRow({
       h: row.pillHeight,
       r: corner({ tokens, r: row.pillHeight / 2 }),
     }),
-    fill: row.swatch.strong,
-    stroke: tokens.bg,
-    'stroke-width': 3,
+    fill: row.swatch.soft,
+    stroke: row.swatch.stroke,
+    'stroke-width': OUTLINE.thin,
   })
   const name = text({
     x: layout.spine,
     y: mid,
     lines: row.pill,
     ...PERIOD_STYLE,
-    fill: tokens.bg,
+    fill: row.swatch.ink,
     lineHeight: ctx.text.lineHeight({ size: SIZES.period }),
     shift: ctx.text.baselineShift({ size: SIZES.period }),
   })
