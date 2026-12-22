@@ -3,7 +3,16 @@ import { clickSyntax, hitAreas, TREE_IDS, treeIds } from '../../core/hooks.ts'
 import type { Diagnostic } from '../../core/parse.ts'
 import { h, text } from '../../core/svg.ts'
 import type { Context, DiagramType, Drawing, Parsed } from '../../core/types.ts'
-import { corner, OUTLINE, outlineOf, type Swatch, swatchFor, type Tokens, WEIGHT } from '../../theme/index.ts'
+import {
+  corner,
+  OUTLINE,
+  outlineOf,
+  RADIUS,
+  type Swatch,
+  swatchFor,
+  type Tokens,
+  WEIGHT,
+} from '../../theme/index.ts'
 import { Bounds } from './canvas.ts'
 import { label, wrapEven } from './label.ts'
 import { type OutlineNode, readOutline, rootOf } from './outline.ts'
@@ -158,8 +167,7 @@ function drawCard({ card, ctx }: { card: Card; ctx: Context }): string {
   const claim = card.depth === 0
   const dashed = card.node.relation === 'question'
   const claimStroke = card.node.color ? card.swatch.strong : tokens.fg
-  const r = (base: number) => corner({ tokens, r: base })
-  const box = roundedRect({ x: card.x, y: card.y, w: card.w, h: card.h, r: r(claim ? 10 : 8) })
+  const box = roundedRect({ x: card.x, y: card.y, w: card.w, h: card.h, r: corner({ tokens, r: RADIUS.box }) })
   return [
     h('path', {
       d: box,

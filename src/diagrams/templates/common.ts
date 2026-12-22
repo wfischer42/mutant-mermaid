@@ -10,6 +10,7 @@ import {
   NAMED_HUES,
   OUTLINE,
   pick,
+  RADIUS,
   type Swatch,
   swatchFor,
   type Tokens,
@@ -273,7 +274,7 @@ export function drawChip({
   variant?: 'outline' | 'filled'
 }): string {
   const say = sayer(ctx.text)
-  const radius = corner({ tokens: ctx.tokens, r: size.lines.length > 1 ? 10 : size.h / 2 })
+  const radius = corner({ tokens: ctx.tokens, r: RADIUS.box })
   const filled = variant === 'filled'
   return g(
     {},

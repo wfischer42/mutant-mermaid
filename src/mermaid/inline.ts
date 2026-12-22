@@ -104,6 +104,16 @@ function moveTransform({ el, declarations }: { el: Element; declarations: Map<st
   el.setAttribute('transform', `${own} translate(${ox} ${oy}) ${steps} translate(${-ox} ${-oy})`.trim())
 }
 
+/** resvg reads corner radii only from attributes, so ones a stylesheet sets move there. */
+function moveCorners({ el, declarations }: { el: Element; declarations: Map<string, Declaration> }): void {
+  if (el.tagName !== 'rect') return
+  for (const name of ['rx', 'ry']) {
+    const value = Number.parseFloat(declarations.get(name)?.value ?? '')
+    if (Number.isFinite(value)) el.setAttribute(name, String(value))
+    declarations.delete(name)
+  }
+}
+
 /** Each element's winning declarations, from the svg's stylesheets and its inline styles. */
 export function cascade(root: Element): Found {
   const found: Found = new Map()
@@ -158,6 +168,7 @@ export function inlineStyles(svg: string): string {
   for (const tag of Array.from(root.querySelectorAll('style'))) tag.remove()
   for (const [el, declarations] of found) {
     moveTransform({ el, declarations })
+    moveCorners({ el, declarations })
     const text = Array.from(declarations, ([name, { value }]) => `${name}:${value}`).join(';')
     el.setAttribute('style', text)
   }

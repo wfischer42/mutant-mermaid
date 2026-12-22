@@ -6,6 +6,7 @@ import {
   corner,
   OUTLINE,
   pick,
+  RADIUS,
   type Swatch,
   swatchFor,
   type Tokens,
@@ -240,7 +241,7 @@ function drawEras(frame: Frame): string[] {
           y: chipTop,
           w: width,
           h: ERA_ROW - 4,
-          r: corner({ tokens: ctx.tokens, r: 5 }),
+          r: corner({ tokens: ctx.tokens, r: RADIUS.tag }),
         }),
         fill: sw.soft,
       }),
@@ -404,7 +405,7 @@ interface SpanDraw {
 function spanShape({ frame, span, y }: Omit<SpanDraw, 'sw' | 'id'>): string {
   const { ctx } = frame
   const w = span.x1 - span.x0
-  const r = ctx.tokens.look === 'organic' ? BAR / 2 : 6
+  const r = ctx.tokens.look === 'organic' ? BAR / 2 : RADIUS.tag
   if (ctx.tokens.look === 'sketch')
     return softRect({ x: span.x0, y, w, h: BAR, r, rng: ctx.rng, wobble: 0.8 })
   return roundedRect({ x: span.x0, y, w, h: BAR, r: corner({ tokens: ctx.tokens, r }) })
@@ -755,7 +756,7 @@ function drawNow(frame: Frame): string[] {
         y: frame.lanesTop - 8,
         w,
         h: 16,
-        r: corner({ tokens: ctx.tokens, r: 8 }),
+        r: corner({ tokens: ctx.tokens, r: RADIUS.tag }),
       }),
       fill: sw.stroke,
     }),

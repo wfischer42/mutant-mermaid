@@ -7,6 +7,7 @@ import {
   OUTLINE,
   outlineOf,
   pick,
+  RADIUS,
   type Swatch,
   swatchFor,
   type Tokens,
@@ -213,7 +214,6 @@ function drawCell({ cell, ctx }: { cell: Cell; ctx: Context }): string {
   const { tokens, text: kit } = ctx
   const look = cardFill({ cell, tokens })
   const strong = cell.node.key || cell.depth === 1
-  const r = (base: number) => corner({ tokens, r: base })
   return [
     h('path', {
       d: roundedRect({
@@ -221,7 +221,7 @@ function drawCell({ cell, ctx }: { cell: Cell; ctx: Context }): string {
         y: cell.y,
         w: cell.w,
         h: cell.h,
-        r: r(cell.depth === 0 ? 10 : 8),
+        r: corner({ tokens, r: RADIUS.box }),
       }),
       fill: look.fill,
       stroke: cell.node.key ? cell.swatch.strong : look.stroke,

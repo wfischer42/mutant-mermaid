@@ -3,7 +3,16 @@ import { target } from '../../core/hooks.ts'
 import { h, n, text } from '../../core/svg.ts'
 import { balance } from '../../core/text.ts'
 import type { Context, Drawing } from '../../core/types.ts'
-import { corner, OUTLINE, outlineOf, pick, type Swatch, swatchFor, WEIGHT } from '../../theme/index.ts'
+import {
+  corner,
+  OUTLINE,
+  outlineOf,
+  pick,
+  RADIUS,
+  type Swatch,
+  swatchFor,
+  WEIGHT,
+} from '../../theme/index.ts'
 import { periodIds, type SequentialTimeline } from './syntax.ts'
 
 /**
@@ -178,7 +187,7 @@ function drawSections({
           y: rows.sectionTop,
           w,
           h: rows.bottom - rows.sectionTop + 8,
-          r: corner({ tokens: ctx.tokens, r: 14 }),
+          r: corner({ tokens: ctx.tokens, r: RADIUS.frame }),
         }),
         fill: group.swatch.fill,
         opacity: ctx.tokens.dark ? 0.7 : 1,
@@ -237,7 +246,7 @@ export function cardShape({
 }) {
   if (ctx.tokens.look === 'sketch')
     return softRect({ x, y, w, h: hh, r: 9, rng: ctx.rng, wobble: 0.9 })
-  const r = corner({ tokens: ctx.tokens, r: ctx.tokens.look === 'organic' ? 12 : 8 })
+  const r = corner({ tokens: ctx.tokens, r: ctx.tokens.look === 'organic' ? 12 : RADIUS.box })
   return roundedRect({ x, y, w, h: hh, r })
 }
 
@@ -286,7 +295,7 @@ function drawColumn({
           y: rows.pillMid - rows.pillHeight / 2,
           w: pillW,
           h: rows.pillHeight,
-          r: corner({ tokens, r: rows.pillHeight / 2 }),
+          r: corner({ tokens, r: RADIUS.box }),
         }),
         fill: sw.soft,
         stroke: sw.stroke,

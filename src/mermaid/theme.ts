@@ -3,7 +3,7 @@
  * renderers. Mermaid only understands hex (it runs its own color math on the values), and the
  * tokens are hex already.
  */
-import { mix, OUTLINE, type Swatch, type Tokens, toned, WEIGHT } from '../theme/index.ts'
+import { mix, OUTLINE, RADIUS, type Swatch, type Tokens, toned, WEIGHT } from '../theme/index.ts'
 
 export const MERMAID_FONT_SIZE = 14
 
@@ -498,6 +498,15 @@ function c4(tokens: Tokens): Record<string, unknown> {
   return { ...out, boundaryFontSize: 13, messageFontSize: 12, wrap: true }
 }
 
+/** The shared corners, on the boxes Mermaid draws as plain rects. Its tables stay square. */
+function cornerCSS(): string[] {
+  const round = (r: number) => `{ rx: ${r}px; ry: ${r}px; }`
+  return [
+    `rect.actor, rect.note, .node rect.label-container, rect.journey-section ${round(RADIUS.box)}`,
+    `rect.task ${round(RADIUS.tag)}`,
+  ]
+}
+
 /** Edge labels sit on the solid canvas, so a line behind a label is hidden, not half-seen. */
 function labelCSS(tokens: Tokens): string[] {
   return [
@@ -627,7 +636,7 @@ export function themeCSS(tokens: Tokens): string {
     ...journeyCSS(tokens),
     ...sankeyCSS(tokens),
     ...categoryCSS(tokens),
-    ...(tokens.look === 'boxy' ? ['rect { rx: 0; ry: 0; }'] : []),
+    ...(tokens.look === 'boxy' ? ['rect { rx: 0; ry: 0; }'] : cornerCSS()),
   ].join('\n')
 }
 

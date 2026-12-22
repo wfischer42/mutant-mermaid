@@ -2,7 +2,7 @@ import { roundedRect, softRect } from '../../core/geometry.ts'
 import { target } from '../../core/hooks.ts'
 import { h, n, text } from '../../core/svg.ts'
 import type { Context, Drawing } from '../../core/types.ts'
-import { corner, OUTLINE, type Swatch, WEIGHT } from '../../theme/index.ts'
+import { corner, OUTLINE, RADIUS, type Swatch, WEIGHT } from '../../theme/index.ts'
 import { allTimes, eraColor, fit, itemSwatch, label, laneSwatch, marker } from './dated.ts'
 import { layoutEras, type PlacedEra, SIZES } from './layout.ts'
 import { chooseScale, makeScale, makeTicks, type Scale, type Tick } from './scale.ts'
@@ -108,7 +108,7 @@ function eraStrip({ frame, placed, sw }: { frame: VFrame; placed: PlacedEra; sw:
         y: placed.x0,
         w: ERA_W,
         h: height,
-        r: corner({ tokens: ctx.tokens, r: 5 }),
+        r: corner({ tokens: ctx.tokens, r: RADIUS.tag }),
       }),
       fill: sw.soft,
     }),
@@ -325,7 +325,7 @@ function fadeMask({ id, s }: { id: string; s: VSpan }): string {
 
 function barShape({ ctx, x, s }: { ctx: Context; x: number; s: VSpan }): string {
   const box = { x, y: s.y0, w: V_BAR, h: s.y1 - s.y0 }
-  const r = Math.min(ctx.tokens.look === 'organic' ? V_BAR / 2 : 4, box.h / 2)
+  const r = Math.min(ctx.tokens.look === 'organic' ? V_BAR / 2 : RADIUS.tag, box.h / 2)
   if (ctx.tokens.look === 'sketch') return softRect({ ...box, r, rng: ctx.rng, wobble: 0.8 })
   return roundedRect({ ...box, r: corner({ tokens: ctx.tokens, r }) })
 }
@@ -455,7 +455,7 @@ function drawNow(frame: VFrame): string[] {
         y: y - 8,
         w,
         h: 16,
-        r: corner({ tokens: ctx.tokens, r: 8 }),
+        r: corner({ tokens: ctx.tokens, r: RADIUS.tag }),
       }),
       fill: sw.stroke,
     }),

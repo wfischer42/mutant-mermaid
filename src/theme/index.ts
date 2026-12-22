@@ -217,6 +217,13 @@ export function toned({
   return swatch({ hue, vivid, dark: tokens.dark, contrast: tokens.contrast, depth: tokens.depth })
 }
 
+/**
+ * The corner radii every diagram shares: `tag` for small labels on lines and bars, `box` for
+ * nodes and cards, `frame` for anything that holds boxes. Fully round ends are kept for shapes
+ * that are round on purpose, such as a flowchart's `([stadium])`.
+ */
+export const RADIUS = { tag: 4, box: 6, frame: 8 } as const
+
 /** A corner radius as the look wants it: as designed, or square for the boxy look. */
 export function corner({ tokens, r }: { tokens: Tokens; r: number }): number {
   return tokens.look === 'boxy' ? 0 : r

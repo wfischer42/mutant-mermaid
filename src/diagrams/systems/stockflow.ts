@@ -2,7 +2,7 @@ import { arrowHead, type Point, roundedRect } from '../../core/geometry.ts'
 import { hitBox, target } from '../../core/hooks.ts'
 import { g, h, n, text } from '../../core/svg.ts'
 import type { Context, Drawing } from '../../core/types.ts'
-import { corner, OUTLINE, pick, type Swatch, WEIGHT } from '../../theme/index.ts'
+import { corner, OUTLINE, pick, RADIUS, type Swatch, WEIGHT } from '../../theme/index.ts'
 import {
   arcHeading,
   arcPath,
@@ -309,7 +309,7 @@ function drawStock({ stock, ctx }: { stock: StockShape; ctx: Context }): string 
   const sw = pick({ tokens: ctx.tokens, index: stock.index })
   const x = stock.x - stock.w / 2
   const y = stock.y - stock.h / 2
-  const r = corner({ tokens: ctx.tokens, r: 7 })
+  const r = corner({ tokens: ctx.tokens, r: RADIUS.box })
   const level = y + stock.h * 0.64
   const tank = `M${n(x)} ${n(level)}H${n(x + stock.w)}V${n(y + stock.h - r)}A${r} ${r} 0 0 1 ${n(x + stock.w - r)} ${n(y + stock.h)}H${n(x + r)}A${r} ${r} 0 0 1 ${n(x)} ${n(y + stock.h - r)}Z`
   const size = 15

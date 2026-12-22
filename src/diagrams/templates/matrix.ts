@@ -2,7 +2,14 @@ import { arrowHead, roundedRect } from '../../core/geometry.ts'
 import { type Diagnostic, indentTree, readLines, type TreeNode, unquote } from '../../core/parse.ts'
 import { g, h, n } from '../../core/svg.ts'
 import type { Context, DiagramType, Drawing, Parsed } from '../../core/types.ts'
-import { corner as cornerRadius, OUTLINE, outlineOf, type Swatch, WEIGHT } from '../../theme/index.ts'
+import {
+  corner as cornerRadius,
+  OUTLINE,
+  outlineOf,
+  RADIUS,
+  type Swatch,
+  WEIGHT,
+} from '../../theme/index.ts'
 import {
   Bounds,
   blockHeight,
@@ -243,7 +250,7 @@ export function renderMatrix(model: MatrixModel, ctx: Context): Drawing {
     x: corner === 'tl' || corner === 'bl' ? 0 : cellW,
     y: corner === 'tl' || corner === 'tr' ? 0 : rows.top,
   })
-  const outline = roundedRect({ x: 0, y: 0, ...size, r: cornerRadius({ tokens, r: 10 }) })
+  const outline = roundedRect({ x: 0, y: 0, ...size, r: cornerRadius({ tokens, r: RADIUS.frame }) })
   const clip = h('path', { d: outline })
   const fills = cells.map((cell) => {
     const at = origin(cell.corner)

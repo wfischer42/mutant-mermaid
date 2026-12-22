@@ -1,7 +1,7 @@
 import { cubicPath, type Point, roundedRect } from '../../core/geometry.ts'
 import { h } from '../../core/svg.ts'
 import type { Context } from '../../core/types.ts'
-import { corner, OUTLINE, type Tokens } from '../../theme/index.ts'
+import { corner, OUTLINE, RADIUS, type Tokens } from '../../theme/index.ts'
 import { elbow } from './canvas.ts'
 import { notedLabel } from './label.ts'
 import type { MindStyle } from './mindmap.ts'
@@ -50,7 +50,7 @@ function pill({
   stroke: string
   tokens: Tokens
 }): string {
-  const r = corner({ tokens, r: Math.min(item.h / 2, 16) })
+  const r = corner({ tokens, r: RADIUS.box })
   return h('path', {
     d: roundedRect({ x: item.x, y: item.y, w: item.w, h: item.h, r }),
     fill,
@@ -170,7 +170,7 @@ export function rootCard({ root, ctx }: { root: Item; ctx: Context }): string {
     y: root.y,
     w: root.w,
     h: root.h,
-    r: corner({ tokens, r: 12 }),
+    r: corner({ tokens, r: RADIUS.box }),
   })
   return (
     h('path', {
@@ -203,7 +203,7 @@ function cardsStyle({ root, everything, ctx }: Styling): StyledParts {
             y: item.y,
             w: item.w,
             h: item.h,
-            r: corner({ tokens, r: 7 }),
+            r: corner({ tokens, r: RADIUS.box }),
           }),
           fill: tokens.surface,
           stroke: tokens.border,

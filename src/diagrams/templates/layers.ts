@@ -3,7 +3,7 @@ import { type Diagnostic, indentTree, readLines } from '../../core/parse.ts'
 import { g, h, n } from '../../core/svg.ts'
 import type { Context, DiagramType, Drawing, Parsed } from '../../core/types.ts'
 import { mix } from '../../theme/color.ts'
-import { corner, OUTLINE, outlineOf, type Swatch, WEIGHT } from '../../theme/index.ts'
+import { corner, OUTLINE, outlineOf, RADIUS, type Swatch, WEIGHT } from '../../theme/index.ts'
 import {
   Bounds,
   blockHeight,
@@ -144,7 +144,7 @@ function renderStack(model: LayersModel, ctx: Context): Drawing {
   const width = bare ? Math.max(BARE_W, labelW) : labelW + contentW + 40
   const nameW = bare ? width : labelW
   const total = bands.reduce((sum, band) => sum + band.height, 0)
-  const outline = roundedRect({ x: 0, y: 0, w: width, h: total, r: corner({ tokens, r: 10 }) })
+  const outline = roundedRect({ x: 0, y: 0, w: width, h: total, r: corner({ tokens, r: RADIUS.frame }) })
   const id = uid({ ctx, prefix: 'mm-stack' })
   const fills: string[] = []
   const rules: string[] = []

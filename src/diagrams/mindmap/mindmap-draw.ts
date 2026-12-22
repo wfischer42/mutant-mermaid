@@ -13,7 +13,7 @@ import {
 import { hitAreas, target, treeIds } from '../../core/hooks.ts'
 import { h } from '../../core/svg.ts'
 import type { Context, Drawing } from '../../core/types.ts'
-import { corner, OUTLINE, WEIGHT } from '../../theme/index.ts'
+import { corner, OUTLINE, RADIUS, WEIGHT } from '../../theme/index.ts'
 import { Bounds } from './canvas.ts'
 import { label, notedLabel } from './label.ts'
 import type { CrossLink, MindmapModel } from './mindmap.ts'
@@ -278,7 +278,7 @@ function linkLabel({ tag, mid, ctx }: { tag: Tag; mid: Point; ctx: Context }): s
   const box = { ...tag.box, x: tag.box.x + mid.x, y: tag.box.y + mid.y }
   return [
     h('path', {
-      d: roundedRect({ ...box, r: corner({ tokens, r: Math.min(box.h / 2, 10) }) }),
+      d: roundedRect({ ...box, r: corner({ tokens, r: RADIUS.tag }) }),
       fill: tokens.bg,
       stroke: tokens.border,
       'stroke-width': OUTLINE.thin,
@@ -409,7 +409,7 @@ export function renderMindmap(model: MindmapModel, ctx: Context): Drawing {
         y: item.y,
         w: item.w,
         h: item.h,
-        r: corner({ tokens, r: Math.min(item.h / 2, 16) }),
+        r: corner({ tokens, r: RADIUS.box }),
       }),
       fill: tokens.surface,
       stroke: item.swatch.stroke,

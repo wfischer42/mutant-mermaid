@@ -1,6 +1,6 @@
 import { type Point, roundedPolygon, roundedRect } from '../../core/geometry.ts'
 import { n } from '../../core/svg.ts'
-import { corner, type Tokens } from '../../theme/index.ts'
+import { corner, RADIUS, type Tokens } from '../../theme/index.ts'
 import type { Direction, Shape } from './model.ts'
 
 export interface Box {
@@ -222,7 +222,7 @@ export function shapePaths({ shape, box, tokens }: { shape: Shape; box: Box; tok
     return { body: roundedPolygon({ points: polygon, r: bend(shape === 'flag' ? 3 : 5) }) }
   switch (shape) {
     case 'rounded':
-      return { body: roundedRect({ x, y, w, h, r: Math.min(14, h / 2.6) }) }
+      return { body: roundedRect({ x, y, w, h, r: bend(RADIUS.box) }) }
     case 'stadium':
       return { body: roundedRect({ x, y, w, h, r: h / 2 }) }
     case 'subroutine':
@@ -247,6 +247,6 @@ export function shapePaths({ shape, box, tokens }: { shape: Shape; box: Box; tok
       return { body: note.body, detail: note.fold }
     }
     default:
-      return { body: roundedRect({ x, y, w, h, r: bend(5) }) }
+      return { body: roundedRect({ x, y, w, h, r: bend(RADIUS.box) }) }
   }
 }

@@ -53,6 +53,10 @@ source text ──► frontmatter ──► keyword ──► DiagramType.parse 
 - **Looks.** `clean` is the default: precise, no jitter. `sketch` adds seeded hand-made variation and
   paper grain; honour it with `ctx.tokens.look === 'sketch'`. `organic` softens corners and curves
   where the type allows it.
+- **Corners** come from `RADIUS`: `tag` for small labels and bars, `box` for nodes and cards, `frame`
+  for anything that holds boxes. Pass one through `corner()`, which squares them for `boxy`.
+- **Frames are neutral** around groups of nodes (`sunken`, outlined in `border`) unless the author colors
+  them. Timelines tint sections and eras, where the color links a band to its items.
 - **Color carries structure.** Use one swatch per top-level group or category, from
   `pick({ tokens, index })`. Within a swatch:
   - large areas take `fill` or `soft`;

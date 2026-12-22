@@ -61,6 +61,13 @@ describe('inlineStyles', () => {
     expect(out).not.toContain('<style')
   })
 
+  it('moves stylesheet corner radii to attributes, the only place resvg reads them', () => {
+    const out = inlineStyles(
+      '<svg xmlns="http://www.w3.org/2000/svg"><style>.a{rx:6px;ry:6px}</style><rect class="a" rx="3" ry="3"/></svg>',
+    )
+    expect(out).toContain('rx="6" ry="6"')
+  })
+
   it('swaps auto-start-reverse, which resvg ignores, for auto and a turned start copy', () => {
     const out = inlineStyles(
       '<svg xmlns="http://www.w3.org/2000/svg"><marker id="m" refX="8" refY="5" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z"/></marker><line marker-start="url(#m)" marker-end="url(#m)"/></svg>',

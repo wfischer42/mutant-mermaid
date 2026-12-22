@@ -3,7 +3,7 @@ import { target } from '../../core/hooks.ts'
 import { h, n, text } from '../../core/svg.ts'
 import { balance } from '../../core/text.ts'
 import type { Context, Drawing } from '../../core/types.ts'
-import { corner, OUTLINE, outlineOf, type Swatch, WEIGHT } from '../../theme/index.ts'
+import { corner, OUTLINE, outlineOf, RADIUS, type Swatch, WEIGHT } from '../../theme/index.ts'
 import {
   CARD_GAP,
   CARD_PAD,
@@ -164,7 +164,7 @@ function drawBands({ ctx, layout }: { ctx: Context; layout: Plan }): string[] {
         y: top,
         w,
         h: bottom - top,
-        r: corner({ tokens: ctx.tokens, r: 14 }),
+        r: corner({ tokens: ctx.tokens, r: RADIUS.frame }),
       }),
       fill: group.swatch.fill,
       opacity: ctx.tokens.dark ? 0.7 : 1,
@@ -270,7 +270,7 @@ function drawRow({
       y: row.pillTop,
       w,
       h: row.pillHeight,
-      r: corner({ tokens, r: row.pillHeight / 2 }),
+      r: corner({ tokens, r: RADIUS.box }),
     }),
     fill: row.swatch.soft,
     stroke: row.swatch.stroke,

@@ -2,7 +2,15 @@ import { arrowHead, roundedRect } from '../../core/geometry.ts'
 import { type Diagnostic, indentTree, readLines } from '../../core/parse.ts'
 import { g, h, n } from '../../core/svg.ts'
 import type { Context, DiagramType, Drawing, Parsed } from '../../core/types.ts'
-import { corner, OUTLINE, outlineOf, type Swatch, type Tokens, WEIGHT } from '../../theme/index.ts'
+import {
+  corner,
+  OUTLINE,
+  outlineOf,
+  RADIUS,
+  type Swatch,
+  type Tokens,
+  WEIGHT,
+} from '../../theme/index.ts'
 import {
   Bounds,
   blockHeight,
@@ -229,7 +237,7 @@ function panel({
   return g(
     { x },
     h('path', {
-      d: roundedRect({ x: 0, y: 0, w: width, h: height, r: corner({ tokens, r: 10 }) }),
+      d: roundedRect({ x: 0, y: 0, w: width, h: height, r: corner({ tokens, r: RADIUS.frame }) }),
       fill: tokens.surface,
       stroke: outlineOf(tokens),
       'stroke-width': OUTLINE.thin,
