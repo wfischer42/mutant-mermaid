@@ -1,6 +1,7 @@
 import {
   mix,
   OUTLINE,
+  outlineOf,
   parseOklch,
   type Swatch,
   swatchFor,
@@ -192,7 +193,7 @@ function rolePaint({
     return { fill: a.fill, stroke: a.stroke, ink: a.ink, width: OUTLINE.thin }
   return {
     fill: tokens.surface,
-    stroke: mix({ from: tokens.faint, to: tokens.muted, amount: 0.35 }),
+    stroke: outlineOf(tokens),
     ink: tokens.fg,
     width: OUTLINE.thin,
   }

@@ -45,7 +45,14 @@ export function lookDefs({ tokens, seed }: { tokens: Tokens; seed: number }): st
     ),
     h(
       'filter',
-      { id: 'mm-shadow', x: '-20%', y: '-20%', width: '140%', height: '160%' },
+      {
+        id: 'mm-shadow',
+        x: '-20%',
+        y: '-20%',
+        width: '140%',
+        height: '160%',
+        'color-interpolation-filters': 'sRGB',
+      },
       h('feDropShadow', {
         dx: 0,
         dy: 1.5,

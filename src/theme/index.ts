@@ -1,4 +1,4 @@
-import { oklch, parseOklch } from './color.ts'
+import { mix, oklch, parseOklch } from './color.ts'
 import {
   nearestSwatch,
   PHOSPHOR,
@@ -230,6 +230,11 @@ export const WEIGHT = { body: 500, heading: 600, title: 700 } as const
 
 /** Outline widths for nodes and cards: the usual, and one step up for emphasis. */
 export const OUTLINE = { thin: 1.25, strong: 1.5 } as const
+
+/** The line around a plain node: quiet, but dark enough to hold a card on the canvas. */
+export function outlineOf(tokens: Tokens): string {
+  return mix({ from: tokens.faint, to: tokens.muted, amount: 0.35 })
+}
 
 type Step = [lightness: number, atDepth: number, atContrast: number, chroma: number]
 
