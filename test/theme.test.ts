@@ -2,6 +2,7 @@ import { wcagContrast } from 'culori'
 import { describe, expect, it } from 'vitest'
 import { corner, render, resolveTheme, themeFromColors } from '../src/index.ts'
 import { parseOklch } from '../src/theme/color.ts'
+import { PRESETS } from '../src/theme/index.ts'
 
 function measure({ theme, dark }: { theme: string; dark: boolean }) {
   const t = resolveTheme({ theme, dark })
@@ -42,6 +43,17 @@ describe('dark and high-contrast presets', () => {
       expect(high.stroke).toBeGreaterThanOrEqual(4.5)
       expect(high.ink).toBeGreaterThanOrEqual(7)
     }
+  })
+})
+
+describe('every preset', () => {
+  it('keeps tinted text readable on its tint, light and dark', () => {
+    for (const theme of Object.keys(PRESETS))
+      for (const dark of [false, true]) {
+        const t = resolveTheme({ theme, dark })
+        for (const s of [...t.palette, t.accent, ...Object.values(t.semantic)])
+          expect(wcagContrast(s.ink, s.soft), `${theme} ${dark}`).toBeGreaterThanOrEqual(4.5)
+      }
   })
 })
 

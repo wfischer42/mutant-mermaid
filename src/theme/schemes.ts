@@ -1,3 +1,4 @@
+import { wcagContrast } from 'culori'
 import { mix, parseOklch } from './color.ts'
 import type { Swatch } from './index.ts'
 
@@ -478,14 +479,25 @@ export function schemeSwatch({
   dark: boolean
 }): Swatch {
   const wash = (amount: number) => mix({ from: scheme.bg, to: color, amount })
+  const soft = wash(dark ? 0.25 : 0.19)
   return {
     hue: parseOklch(color)?.h ?? 0,
     stroke: color,
     strong: mix({ from: color, to: scheme.fg, amount: 0.3 }),
-    fill: wash(dark ? 0.18 : 0.13),
-    soft: wash(dark ? 0.3 : 0.24),
-    ink: mix({ from: color, to: scheme.fg, amount: 0.62 }),
+    fill: wash(dark ? 0.13 : 0.09),
+    soft,
+    ink: readableInk({ ink: mix({ from: color, to: scheme.fg, amount: 0.62 }), on: soft, dark }),
   }
+}
+
+/** Some schemes set text too close to their canvas to read on a tint, so push it further away. */
+export function readableInk({ ink, on, dark }: { ink: string; on: string; dark: boolean }): string {
+  const to = dark ? '#ffffff' : '#000000'
+  for (let amount = 0; amount < 1; amount += 0.05) {
+    const pushed = mix({ from: ink, to, amount })
+    if (wcagContrast(pushed, on) >= 4.5) return pushed
+  }
+  return to
 }
 
 /** The neutrals of a scheme: its own canvas, text and comment colors, with the steps between. */

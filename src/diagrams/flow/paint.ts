@@ -135,7 +135,8 @@ export function depthOf({ model, id }: { model: FlowModel; id: string }): number
 
 /**
  * A frame: a quiet neutral panel, or its color as a pale one with no outline, as timelines
- * tint their sections. Each level of nesting is a step deeper.
+ * tint their sections. Each level of nesting is a step deeper: neutral ones toward the text
+ * color, since high-contrast themes have near-black borders.
  */
 export function clusterPaint({
   sw,
@@ -148,7 +149,11 @@ export function clusterPaint({
 }): Paint {
   if (!sw)
     return {
-      fill: mix({ from: tokens.sunken, to: tokens.border, amount: Math.min(0.6, 0.3 * depth) }),
+      fill: mix({
+        from: tokens.sunken,
+        to: tokens.fg,
+        amount: (tokens.dark ? 0.07 : 0.032) * Math.min(2, depth),
+      }),
       stroke: tokens.border,
       ink: tokens.fg,
       width: 1,

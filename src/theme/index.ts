@@ -6,6 +6,7 @@ import {
   type Scheme,
   type SchemeRoles,
   type SchemeSet,
+  readableInk,
   schemeNeutrals,
   schemeSwatch,
 } from './schemes.ts'
@@ -308,7 +309,11 @@ function schemeTokens({ spec, set }: { spec: ThemeSpec; set: SchemeSet }): Token
       positive: role(roles.positive),
       negative: role(roles.negative),
       caution: role(roles.caution),
-      neutral: { ...base, stroke: neutrals.muted, strong: neutrals.fg, ink: neutrals.fg },
+      neutral: {
+        ...base,
+        strong: neutrals.fg,
+        ink: readableInk({ ink: neutrals.fg, on: base.soft, dark }),
+      },
       reinforcing: role(roles.reinforcing),
       balancing: role(roles.balancing),
     },
